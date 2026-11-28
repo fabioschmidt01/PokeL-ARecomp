@@ -970,9 +970,11 @@ static void tab_audio(void) {
     opt_begin("##audio", ImGui::GetFontSize() / 34);
     opt_section(TR("Sound", "Som"));
     float pct = roundf(g_settings.volume * 100);
-    if (opt_slider(TR("Volume", "Volume"), &pct, 0, 200, 5, 100, "%g%%",
-                   TR("The game's volume. 100% is the game's own level; above it, louder.",
-                      "O volume do jogo. 100% é o nível do próprio jogo; acima disso, mais alto.")))
+    if (opt_slider(TR("Volume", "Volume"), &pct, 0, 800, 10, 100, "%g%%",
+                   TR("The game's volume. 100% is the game's own level; above it, louder, with a limiter that keeps the "
+                      "loud moments from distorting (the game's sound comes out quieter than it should for now, issue #17).",
+                      "O volume do jogo. 100% é o nível do próprio jogo; acima disso, mais alto, com um limitador que "
+                      "evita distorção nos momentos altos (por enquanto o som do jogo sai mais baixo do que deveria, issue #17).")))
         g_settings.volume = pct / 100.0f;
     opt_toggle(TR("Room reverb", "Eco dos ambientes"), &g_settings.reverb, true,
                TR("The game's echo in caves, buildings and big rooms.", "O eco do jogo em cavernas, prédios e salas grandes."));
@@ -1036,6 +1038,11 @@ static void tab_game(void) {
                       "O idioma dos textos do jogo, como a configuração do próprio sistema. Vale quando o jogo reinicia: "
                       "Sair > Tela inicial, depois Jogar. (Um mod de tradução, como o PT-BR, vai em Mods na tela inicial.)"));
     }
+    opt_toggle(TR("Discord status", "Status no Discord"), &g_settings.discord, true,
+               TR("Shows \"Playing PokeL-ARecomp\" on your Discord profile while the game runs (Discord must be open). "
+                  "Turning it on again takes effect at the next start.",
+                  "Mostra \"Jogando PokeL-ARecomp\" no seu perfil do Discord enquanto o jogo roda (o Discord precisa estar "
+                  "aberto). Ligar de novo vale a partir da próxima vez que abrir o jogo."));
     opt_section(TR("Draw Distance & Hisui World", "Distância de Visão e Mundo de Hisui"));
     {
         const char *dd_names[] = {

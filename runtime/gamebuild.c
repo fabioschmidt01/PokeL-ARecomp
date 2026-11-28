@@ -12,6 +12,9 @@
 #include <signal.h>
 #endif
 
+#include <pthread.h>
+#include <stdarg.h>
+
 #include "gamelib.h"
 #include "paths.h"
 #include "platform.h"
@@ -187,6 +190,52 @@ typedef struct {
     unsigned long long ci, n;  // functions written / all
 } Gen;
 
+// ------------------------------------------------------------------ the live build log (the launcher's "Show log")
+// The last lines of what the build is doing - the generator's progress, each file compiled and how long it took, the
+// outcome - kept here for the start screen to show while it runs (gamebuild_log_text). Also written to the log file.
+#define BLOG_LINES 400
+static char g_blog[BLOG_LINES][200];
+static int g_blog_n, g_blog_head;  // (lines kept, the oldest one's slot)
+static uint64_t g_blog_t0;
+static pthread_mutex_t g_blog_lock = PTHREAD_MUTEX_INITIALIZER;
+static void blog_reset(void) {
+    pthread_mutex_lock(&g_blog_lock);
+    g_blog_n = g_blog_head = 0;
+    g_blog_t0 = plat_now_ns();
+    pthread_mutex_unlock(&g_blog_lock);
+}
+static void blog_add(const char *fmt, ...) {
+    char line[200];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    size_t ll = strlen(line);
+    while (ll && (line[ll - 1] == 10 || line[ll - 1] == 13)) line[--ll] = 0;  // (a trailing newline: one line each)
+    pthread_mutex_lock(&g_blog_lock);
+    double s = g_blog_t0 ? (double)(plat_now_ns() - g_blog_t0) / 1e9 : 0;
+    int slot = (g_blog_head + g_blog_n) % BLOG_LINES;
+    if (g_blog_n == BLOG_LINES) g_blog_head = (g_blog_head + 1) % BLOG_LINES; else g_blog_n++;
+    snprintf(g_blog[slot], sizeof g_blog[slot], "%02d:%02d  %s", (int)s / 60, (int)s % 60, line);
+    pthread_mutex_unlock(&g_blog_lock);
+}
+// (to the log file and the live log)
+#define NOTE(...) do { LOG("[gamebuild] " __VA_ARGS__); blog_add(__VA_ARGS__); } while (0)
+
+size_t gamebuild_log_text(char *out, size_t cap) {
+    size_t n = 0;
+    if (!cap) return 0;
+    out[0] = 0;
+    pthread_mutex_lock(&g_blog_lock);
+    for (int i = 0; i < g_blog_n && n + 1 < cap; i++) {
+        int w = snprintf(out + n, cap - n, "%s\n", g_blog[(g_blog_head + i) % BLOG_LINES]);
+        if (w < 0) break;
+        n += (size_t)w < cap - n ? (size_t)w : cap - n - 1;
+    }
+    pthread_mutex_unlock(&g_blog_lock);
+    return n;
+}
+
 static void read_gen_log(Gen *g) {
     FILE *f = fopen(g->log, "rb");
     if (!f) return;
@@ -263,7 +312,7 @@ static void helper_failed(const char *what, int r, const char *log, char *why, s
     if (!last[0]) {
         snprintf(how, sizeof how, "exit status %d", r);
     }
-    LOG("[gamebuild] %s failed: %s%s%s\n", what, how, how[0] && last[0] ? ": " : "", last);
+    NOTE("%s failed: %s%s%s\n", what, how, how[0] && last[0] ? ": " : "", last);
 }
 
 bool gamebuild_killed(void) { return g_killed; }
@@ -272,6 +321,7 @@ bool gamebuild_killed(void) { return g_killed; }
 typedef struct {
     char src[1100], obj[1100], tmp[1100], log[1100], stem[64], source_hash[65];
     unsigned long long bytes;
+    uint64_t started;  // (plat_now_ns at its compile's start: the live log's time per file)
 } Unit;
 
 typedef struct {
@@ -306,14 +356,21 @@ static const char *const HOT_GIANTS[] = {
     "f_70000064b0", "f_700001ee3c", "f_7000028b70", "f_7000035f20", "f_7000048720", "f_700009f010",
     "f_700012ee50", "f_70002182f0", "f_700021bb80", "f_7000435b10", "f_7000b11660", "f_7000da8320",
     "f_7000e74fb0", "f_7000f15740", "f_7001810840", "f_7001835870", "f_7001b51e18",
+    // Pokémon Legends: Arceus 1.1.1 (issue #10): stack samples of the game thread over a Jubilife / field play, the
+    // giants among the hottest leaves. f_7002fd9e98 alone was 5.9% of the game's samples, these together ~15%, all at
+    // -O0 (~40% of their instructions stack spills). At -O1 on a Xeon E5-2650 v4 (2.2 GHz) they compile in 5-124 s
+    // each; the remaining hot giants (f_70024ee204, f_7002fb006c, f_7002f64c70: 0.1% each, up to 250 s) stay at -O0.
+    "f_7002fd9e98", "f_7002e6776c", "f_7002f1fa10", "f_700007f0d0", "f_70000abf20", "f_7002ecf6c4",
+    "f_7002cdfb14", "f_7002f683d8", "f_7002fad530", "f_70000766f0",
 };
 
-static bool cold_giant(const char *src) {
+// 0: an ordinary file, 1: a giant compiled at -O0, 2: a hot giant (HOT_GIANTS) kept at -O1
+static int giant_kind(const char *src) {
     static long limit = -2;
     if (limit == -2) limit = getenv("LARECOMP_GAMEBUILD_GIANT") ? atol(getenv("LARECOMP_GAMEBUILD_GIANT")) : GIANT_INSNS;
-    if (limit <= 0) return false;
+    if (limit <= 0) return 0;
     FILE *f = fopen(src, "rb");
-    if (!f) return false;
+    if (!f) return 0;
     char line[512], name[64] = "";
     long labels = 0;
     int defs = 0;
@@ -325,10 +382,25 @@ static bool cold_giant(const char *src) {
         }
     }
     fclose(f);
-    if (defs != 1 || labels <= limit) return false;
-    for (size_t i = 0; i < sizeof HOT_GIANTS / sizeof HOT_GIANTS[0]; i++)
-        if (!strcmp(name, HOT_GIANTS[i])) return false;
-    return true;
+    for (size_t i = 0; defs == 1 && i < sizeof HOT_GIANTS / sizeof HOT_GIANTS[0]; i++)
+        if (!strcmp(name, HOT_GIANTS[i])) return 2;  // (also just under the limit: it can move with the code cheats)
+    return defs == 1 && labels > limit ? 1 : 0;
+}
+static bool cold_giant(const char *src) { return giant_kind(src) == 1; }
+// The cache receipt's variant for a unit (build_cache_object): a hot giant's object compiled at -O0 by an older build
+// (before it was listed) doesn't validate and is compiled again at -O1.
+// Only the file's first function is looked at (a giant has its file to itself), so the cached files of a build aren't
+// all read through again.
+static const char *unit_variant(const char *src) {
+    FILE *f = fopen(src, "rb");
+    if (!f) return "";
+    char line[512], name[64] = "";
+    for (int n = 0; n < 4000 && fgets(line, sizeof line, f); n++)  // (past its callees' prototypes)
+        if (!strncmp(line, "void f_", 7) && strstr(line, "(Cpu *c) {")) { sscanf(line + 5, "%63[^(]", name); break; }
+    fclose(f);
+    for (size_t i = 0; name[0] && i < sizeof HOT_GIANTS / sizeof HOT_GIANTS[0]; i++)
+        if (!strcmp(name, HOT_GIANTS[i])) return "+hot";
+    return "";
 }
 
 // The flags the game code was built with (GAMELIB_CFLAGS, part of its id). zig cc reads -march=<cpu> with its own CPU
@@ -381,6 +453,8 @@ static PlatProc start_compile(const Tools *t, const Unit *u) {
 // ------------------------------------------------------------------ the build
 bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size_t why_size) {
     uint64_t t0 = plat_now_ns();
+    blog_reset();
+    blog_add("Build started");
     static bool registered;
     if (!registered) registered = true, atexit(end_all);
     g_killed = false;
@@ -402,9 +476,16 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     {   // the code cheats (runtime/pla_cheats.c) built in: the generator lifts a copy of exefs/main with their writes
         extern bool pla_cheats_code_active(void);
         extern bool pla_cheats_patch_nso(const char *src, const char *dst);
-        char patched[1100];
-        snprintf(patched, sizeof patched, "%s" SEP ".gamebuild" SEP "main_cheats", game_dir);
-        mkdir(work, 0755);
+        // (next to .gamebuild, not in it: build_cache_open empties .gamebuild on a first build and whenever the inputs'
+        // identity changes - which turning a code cheat on does - so the patched copy written there was deleted
+        // before the build read it: "cannot make canonical path ... main_cheats", the game never built, issue #36).
+        // Named "main" in a folder of its own: the generator reads the game's build ID from the file "main" next to the
+        // module it lifts (tools/gen.py) - a ".main_cheats" next to nothing called main failed with "No such file
+        // ... extracted\main". The copy keeps the original header, build ID included.
+        char dir[1100], patched[1100];
+        snprintf(dir, sizeof dir, "%s" SEP ".cheats", game_dir);
+        snprintf(patched, sizeof patched, "%s" SEP "main", dir);
+        if (pla_cheats_code_active()) mkdir(dir, 0755);
         if (pla_cheats_code_active() && pla_cheats_patch_nso(input_paths[0], patched))
             snprintf(input_paths[0], sizeof input_paths[0], "%s", patched);
     }
@@ -465,9 +546,9 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         setenv("ZIG_LOCAL_CACHE_DIR", zc, 1);
 #endif
     }
-    LOG("[gamebuild] generator %s%s%s, compiler %s%s, %d jobs\n", t.gen, t.gen_script[0] ? " " : "", t.gen_script,
+    NOTE("generator %s%s%s, compiler %s%s, %d jobs\n", t.gen, t.gen_script[0] ? " " : "", t.gen_script,
         t.cc, t.zig ? " cc" : "", o->jobs);
-    if (gamelib_old_cpu()) LOG("[gamebuild] CPU without AVX2 / FMA / BMI2: built for x86-64-v2\n");
+    if (gamelib_old_cpu()) NOTE("CPU without AVX2 / FMA / BMI2: built for x86-64-v2\n");
 
     // 1. the generator, every module at once; their finished files are compiled while it goes on
     Gen gens[4] = {{.name = "main"}, {.name = "sdk"}, {.name = "subsdk0"}, {.name = "subsdk1"}};
@@ -482,7 +563,7 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         snprintf(g->out, sizeof g->out, "%s" SEP "%s", work, g->name);
         if (build_cache_generation(cache, g->name, &g->files)) {
             g->exit = 0;
-            LOG("[gamebuild] reused generated %s: %d chunks\n", g->name, g->files);
+            NOTE("reused generated %s: %d chunks\n", g->name, g->files);
             continue;
         }
         char nso[1100];
@@ -555,6 +636,15 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
                 add_unit(&units, src, work, stem);
                 tables[i] = true;
             }
+            {   // (the live log: each module's generator every 10%)
+                static int last_dec[4] = {-1, -1, -1, -1};
+                if (!queued[i] && !g->ci) last_dec[i] = -1;
+                int dec = g->exit == 0 ? 10 : g->n ? (int)(10 * g->ci / g->n) : -1;
+                if (dec > last_dec[i]) {
+                    last_dec[i] = dec;
+                    if (dec >= 0) blog_add("generator %s: %d%% (%d files of C so far)", g->name, dec * 10, g->files);
+                }
+            }
             // (main half the generator's share, the rest split among the others: main is most of its time)
             double w = i == 0 ? 0.5 : 0.5 / (nmods - 1);
             gen_frac += g->exit == 0 ? w : g->n ? w * (double)g->ci / (double)g->n : 0;
@@ -565,11 +655,13 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         // compiles
         while (nrun < jobs && next < units.n) {
             Unit *u = &units.u[next];
-            int cached = build_cache_object(cache, u->stem, u->src, u->source_hash);
+            int cached = build_cache_object(cache, u->stem, u->src, unit_variant(u->src), u->source_hash);
             if (cached < 0) { snprintf(why, why_size, "A generated source file is missing or unreadable."); ok = false; break; }
             if (cached && next != 0) { done_bytes += u->bytes; ++reused; ++next; continue; }
             PlatProc p = start_compile(&t, &units.u[next]);
             if (!p) { snprintf(why, why_size, "the compiler didn't start"); ok = false; break; }
+            u->started = plat_now_ns();
+            blog_add("compiling %s (%llu KB)%s", u->stem, u->bytes / 1024, cold_giant(u->src) ? " - big function, -O0" : *unit_variant(u->src) ? " - big hot function, optimised" : "");
             run[nrun].p = p, run[nrun].unit = next++;
             nrun++;
         }
@@ -584,10 +676,12 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
                 snprintf(why, why_size, "the game code didn't compile");
                 helper_failed(what, r, u->log, why, why_size);
                 ok = false;
-            } else if (!build_cache_save_object(cache, u->stem, u->src, u->source_hash, why, why_size)) {
+            } else if (!build_cache_save_object(cache, u->stem, u->src, unit_variant(u->src), u->source_hash, why, why_size)) {
                 ok = false;
             } else {
                 ++compiled;
+                double el = (double)(plat_now_ns() - u->started) / 1e9;
+                if (el >= 20) blog_add("  %s done in %.0f s", u->stem, el);  // (the slow ones: the rest would flood it)
             }
             done_bytes += u->bytes;
             run[k--] = run[--nrun];
@@ -663,11 +757,11 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
             sleep_ms(50);
         }
         if (r == 130) {
-            LOG("[gamebuild] linking cancelled\n");
+            NOTE("linking cancelled\n");
             snprintf(why, why_size, "Compilation cancelled. Completed files are kept for Resume.");
             ok = false;
         } else if (!p) {
-            LOG("[gamebuild] linking failed: the linker didn't start\n");
+            NOTE("linking failed: the linker didn't start\n");
             snprintf(why, why_size, "the game code didn't link");
             ok = false;
         } else if (r != 0) {
@@ -681,8 +775,8 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     if (!ok && !cancelled) build_cache_failed(cache);
     free(units.u);
     build_cache_close(cache);
-    LOG("[gamebuild] reused %d objects, compiled %d objects\n", reused, compiled);
-    LOG("[gamebuild] %s in %.0fs\n", ok ? "done" : cancelled ? "cancelled" : "failed", (double)(plat_now_ns() - t0) / 1e9);
+    NOTE("reused %d objects, compiled %d objects\n", reused, compiled);
+    NOTE("%s in %.0fs\n", ok ? "done" : cancelled ? "cancelled" : "failed", (double)(plat_now_ns() - t0) / 1e9);
     if (ok && o->progress) o->progress(1, "Finishing...");
     return ok;
 }

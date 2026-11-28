@@ -313,7 +313,8 @@ extern "C" bool build_cache_save_generation(BuildCache *c, const char *module, i
         return false;
     }
 }
-extern "C" int build_cache_object(BuildCache *c, const char *stem, const char *source, char source_hash[65]) {
+extern "C" int build_cache_object(BuildCache *c, const char *stem, const char *source, const char *variant,
+                                  char source_hash[65]) {
     try {
         auto h = digest(fs::u8path(source));
         memcpy(source_hash, h.c_str(), 65);
@@ -323,14 +324,14 @@ extern "C" int build_cache_object(BuildCache *c, const char *stem, const char *s
     try {
         need(valid_stem(stem), "Invalid object name.");
         std::string expected =
-            "LASOBJ1\n" + std::string(source_hash) + "\n" + digest(c->root / (std::string(stem) + ".o")) + "\n";
+            "LASOBJ1\n" + std::string(source_hash) + variant + "\n" + digest(c->root / (std::string(stem) + ".o")) + "\n";
         return read(c->root / (std::string(stem) + ".receipt"), 256) == expected ? 1 : 0;
     } catch (...) {
         return 0;
     }
 }
-extern "C" bool build_cache_save_object(BuildCache *c, const char *stem, const char *source, const char *source_hash,
-                                        char *why, size_t cap) {
+extern "C" bool build_cache_save_object(BuildCache *c, const char *stem, const char *source, const char *variant,
+                                        const char *source_hash, char *why, size_t cap) {
     try {
         need(valid_stem(stem), "Invalid object name.");
         need(digest(fs::u8path(source)) == source_hash, "Generated source changed while being compiled.");
@@ -338,7 +339,7 @@ extern "C" bool build_cache_save_object(BuildCache *c, const char *stem, const c
         need(fs::file_size(tmp) > 0, "The compiler did not produce an object.");
         auto hash = digest(tmp);
         replace(tmp, obj);
-        write(c->root / (std::string(stem) + ".receipt"), "LASOBJ1\n" + std::string(source_hash) + "\n" + hash + "\n");
+        write(c->root / (std::string(stem) + ".receipt"), "LASOBJ1\n" + std::string(source_hash) + variant + "\n" + hash + "\n");
         return true;
     } catch (const std::exception &e) {
         error(why, cap, e);

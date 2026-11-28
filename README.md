@@ -12,6 +12,8 @@
 [![Latest release](https://img.shields.io/github/v/release/fabioschmidt01/PokeL-ARecomp?label=latest)](https://github.com/fabioschmidt01/PokeL-ARecomp/releases/latest) ·
 [Download](https://github.com/fabioschmidt01/PokeL-ARecomp/releases/latest)
 
+<a href="https://recomplauncher.com/game/pokel-arecomp"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="56"></a>
+
 </div>
 
 ---
@@ -121,6 +123,9 @@ The game's ARM64 machine code is translated ahead-of-time (AOT) into C and compi
 | **System Memory** | 8 GB RAM | 16 GB+ RAM |
 | **Storage** | ~12 GB free space | SSD / NVMe |
 
+> [!NOTE]
+> **ARM64 (Android via GameHub, Windows on ARM):** not supported by this project. There is an **unofficial community fork** for it, [PokeL-ARecomp-ARM64](https://github.com/olivergrosche/PokeL-ARecomp-ARM64) by [olivergrosche](https://github.com/olivergrosche). It is maintained separately: please report ARM / Android problems in [its own issues](https://github.com/olivergrosche/PokeL-ARecomp-ARM64/issues), not here.
+
 ---
 
 ## Quick Start (Playing)
@@ -167,6 +172,7 @@ This project stands on the shoulders of giants. We express our deepest gratitude
 - **[Hexveil404](https://github.com/Hexveil404)**: Creator of [PokeZ-ARecomp](https://github.com/Hexveil404/PokeZ-ARecomp), who extended LAS Recomp to modern Pokémon engine architectures, developed custom Switch OS HLE services, and proved that full Switch Pokémon titles can run natively on PC.
 - **fabioschmidt01 & Antigravity**: Architecture, Intel Xeon multi-threading, Intel Arc B580 tuning, Intel XeSS integration, HUD decoupling, and the Pokémon Legends: Arceus & Violet ports.
 - **[didslima](https://github.com/didslima)**: Ultrawide (21:9 / 32:9) support ([#6](https://github.com/fabioschmidt01/PokeL-ARecomp/pull/6)): the Hor+ / Vert+ camera fix in the game's own projection builder, the HUD kept in its 16:9 layout, the automated projection tests, and validation on a real 32:9 monitor.
+- **[yande111](https://github.com/yande111)**: GPU performance on dedicated graphics cards ([#31](https://github.com/fabioschmidt01/PokeL-ARecomp/pull/31), [#42](https://github.com/fabioschmidt01/PokeL-ARecomp/pull/42)): draws reading the game's memory through a device-local copy instead of across PCIe, and a transform feedback mirror sized for the game's skinning arena, with per-draw GPU timings and validation-layer checks.
 - **[Thealexbarney](https://github.com/Thealexbarney)**: Creator of [LibHac](https://github.com/Thealexbarney/LibHac), used by the start screen to read `.nsp` / `.xci` dumps and merge the update (BKTR).
 - **[Ryujinx Project](https://github.com/Ryujinx/Ryujinx)**: Exceptional behavioral reference and documentation for Nintendo Switch OS kernel and Maxwell NVN graphics behavior.
 - **Open-source libraries**: SDL3, FFmpeg, Dear ImGui, Vulkan Memory Allocator, Shaderc, XeGTAO, AMD FidelityFX, Intel XeSS.

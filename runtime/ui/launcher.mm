@@ -103,7 +103,7 @@ static const char *build_version(const uint8_t id[8]) {
 static bool build_is_za(const uint8_t id[8]) { return build_version(id) && memcmp(id, BUILD_ID, 8); }
 // The release tag this build is (also names the release files; Makefile / tools/bundle_macos.sh / make_dmg.sh read
 // it): PokeL-ARecomp's v<major>.<minor>.<patch>.
-#define LARECOMP_VERSION "v0.27.0"
+#define LARECOMP_VERSION "v0.27.1"
 extern "C" const char *rt_version(void) { return LARECOMP_VERSION; }  // (runtime/main.c: the log's first line)
 extern "C" const char *larecomp_version(void) { return LARECOMP_VERSION; }  // (the shader caches' tag)
 
@@ -2773,6 +2773,11 @@ extern "C" void launcher_run(const char *root) {
             // ================= Play
             if (g_tab == TAB_PLAY) {
                 float x = 72, w = fminf(640, W_ - 144);
+                // (the setup's clock, from the click on Set up / Compile / Recompile; and the live log's switch)
+                static double build_t0 = 0;
+                static bool show_build_log = false;
+                if (!busy) build_t0 = 0;
+                else if (build_t0 == 0) build_t0 = ImGui::GetTime();
                 if (busy) {
                     // ---- setting up: the steps, the bar, PLAY greyed out until it's done
                     float f = test_busy ? 0.62f : extract_progress();
@@ -2812,6 +2817,32 @@ extern "C" void launcher_run(const char *root) {
                             dl->PathStroke(C_GOLD_HI, 0, 2.2f * g_s);
                         } else dl->AddCircle(P(x + 36, ly + 10), 8 * g_s, C_MUTED, 24, 1.6f * g_s);
                         text(dl, F_BODY, 15, x + 56, ly, c, steps[i]);
+                    }
+                    {   // the time since the click, and the button that opens the live log below
+                        int el = (int)(ImGui::GetTime() - build_t0);
+                        char tm[48];
+                        snprintf(tm, sizeof tm, "%s %02d:%02d:%02d", TR("Time", "Tempo"), el / 3600, el / 60 % 60, el % 60);
+                        ImVec2 ts = text_size(F_LABEL, 17, tm);
+                        text(dl, F_LABEL, 17, x + w - 24 - ts.x, cy + 22, C_TEXT, tm);
+                        const char *lbl = show_build_log ? TR("Hide log", "Esconder log") : TR("Show log", "Ver log");
+                        if (button("##build_log", lbl, x + w - 24 - 170, cy + ch - 54, 170, 40, BTN_SECONDARY))
+                            show_build_log = !show_build_log;
+                    }
+                    if (show_build_log) {  // the live log (runtime/gamebuild.c gamebuild_log_text), along the bottom
+                        static char logbuf[400 * 200];
+                        gamebuild_log_text(logbuf, sizeof logbuf);
+                        float lx = 24, lw = W_ - 48, lh = 200, ly = H_ - lh - 44;
+                        panel(dl, lx, ly, lw, lh);
+                        ImGui::SetCursorScreenPos(P(lx + 10, ly + 8));
+                        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+                        ImGui::BeginChild("##build_log_view", ImVec2((lw - 20) * g_s, (lh - 16) * g_s), false,
+                                          ImGuiWindowFlags_HorizontalScrollbar);
+                        bool at_end = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4;
+                        ImGui::TextUnformatted(logbuf[0] ? logbuf : TR("(waiting for the build to start...)",
+                                                                       "(esperando a compilação começar...)"));
+                        if (at_end) ImGui::SetScrollHereY(1.0f);  // (follows the end unless scrolled up to read)
+                        ImGui::EndChild();
+                        ImGui::PopStyleColor();
                     }
                     button("##play_wait", TR("PLAY", "JOGAR"), x, cy + ch + 26, 200, 60, BTN_PRIMARY, false, IC_PLAY, F_BTN, 24);
                     text(dl, F_BODY, 14, x + 220, cy + ch + 46, C_MUTED,

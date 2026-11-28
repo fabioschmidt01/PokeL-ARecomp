@@ -50,6 +50,7 @@ Settings g_settings = {
     .controller_light = true,
     .menu_confirm = MENU_CONFIRM_CONTROLLER,
     .show_fps = false,
+    .discord = true,
     .fps60_lock = true,  // ("Drop to 30 fps when needed" off unless the player turns it on)
     .vsync = 0,          // 0: Off (Mailbox / Low latency), 1: On (FIFO / 60 Hz), 2: Off (Immediate / Uncapped)
     .framegen = false,
@@ -298,6 +299,7 @@ void settings_load(void) {
         else if (!strcmp(key, "reverb")) g_settings.reverb = atoi(val) != 0;
         else if (!strcmp(key, "movie_audio")) g_settings.movie_audio = atoi(val) != 0;
         else if (!strcmp(key, "show_fps")) g_settings.show_fps = atoi(val) != 0;
+        else if (!strcmp(key, "discord_presence")) g_settings.discord = atoi(val) != 0;
         else if (!strcmp(key, "fps60")) g_settings.fps60 = atoi(val) != 0;
         else if (!strcmp(key, "fps60_lock")) g_settings.fps60_lock = atoi(val) != 0;
         else if (!strcmp(key, "framegen")) g_settings.framegen = atoi(val) != 0;
@@ -432,7 +434,7 @@ void settings_load(void) {
     if (!aspect_key) g_settings.aspect_asked = true;  // (likewise: the aspect ratio was chosen already)
     if (!video_key) g_settings.video_rec = VREC_ASK;  // (a file from before the recommendation: offered once, not imposed)
     if (g_settings.volume < 0) g_settings.volume = 0;
-    if (g_settings.volume > 2) g_settings.volume = 2;
+    if (g_settings.volume > 8) g_settings.volume = 8;  // (800%: audio.c gain_limit_s16, issue #17)
     if (!(g_settings.mouse_sens >= 0.1f && g_settings.mouse_sens <= 5)) g_settings.mouse_sens = 1.0f;
     if (g_settings.rumble_strength < 25 || g_settings.rumble_strength > 100) g_settings.rumble_strength = 100;
     LOG("[settings] loaded %s\n", SETTINGS_FILE);
@@ -448,6 +450,7 @@ void settings_save(void) {
     fprintf(f, "reverb = %d\n", g_settings.reverb);
     fprintf(f, "movie_audio = %d\n", g_settings.movie_audio);
     fprintf(f, "show_fps = %d\n", g_settings.show_fps);
+    fprintf(f, "discord_presence = %d\n", g_settings.discord);
     fprintf(f, "fps60 = %d\n", g_settings.fps60);
     fprintf(f, "fps60_lock = %d\n", g_settings.fps60_lock);
     fprintf(f, "framegen = %d\n", g_settings.framegen);

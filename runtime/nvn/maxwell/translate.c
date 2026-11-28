@@ -2298,9 +2298,18 @@ static const char glsl_prelude[] =
     // offset; p = the pixel's host position): the s x s host pixels of one guest pixel each read their own texel of
     // the guest texel, not all the same one. Deferred lighting reads its G-buffer at the pixel's own guest coordinate,
     // so with rsc() every 2 x 2 block at 2x came out one colour (the scene at 1x, pixel-doubled).
+    // The pixel's own guest texel gives back the pixel itself (q), another one is reached from there (c - g texels of s
+    // host pixels each). The fract()-based form before it sent one column (or row) in every few to its neighbour off
+    // whole scales - at 0.9 (a 16:10 window at 1x), the Steam Deck's 0.667 x 0.741 (1280x800) and the 1.5x setting -
+    // and the passes comparing a pixel's depth with its own G-buffer texel drew a dark line there: stripes on stairs and
+    // walls, vertical at a simulated 16:10, horizontal on the Deck (issue #30). Below 1x a host pixel covers more than
+    // one guest texel: the one holding its centre, as rsc().
     "uvec2 rscf(uvec2 c, vec4 s, vec4 r, vec2 p) { if (s.x == 1.0f && s.y == 1.0f) return c;"
-    " if (any(notEqual(s.xy, r.xy))) return uvec2(floor((vec2(c) + 0.5f) * s.xy));"
-    " return uvec2(floor(vec2(c) * s.xy) + floor(fract((p - r.zw) / r.xy) * s.xy)); }\n";
+    " vec2 dn = floor((vec2(c) + 0.5f) * s.xy);"
+    " if (any(notEqual(s.xy, r.xy))) return uvec2(dn);"
+    " vec2 q = floor(p - r.zw), g = floor((q + 0.5f) / s.xy);"
+    " vec2 up = q + floor((vec2(c) - g) * s.xy + 0.5f);"
+    " return uvec2(max(mix(dn, up, greaterThanEqual(s.xy, vec2(1.0f))), vec2(0.0f))); }\n";
 // The half <-> float helpers (glsl_finish: glsl_h2f_exact or glsl_h2f_native, then glsl_prelude_half).
 // Half -> float in vertex (and other pre-raster) shaders: by bits, not unpackHalf2x16. NVIDIA's driver recognises
 // unpacked halves and runs some of the fp32 math after them in native fp16, differently per shader, so a depth
@@ -3020,8 +3029,11 @@ static ShaderInfo *translate(const uint8_t *blob, size_t max_size, int stage, co
     sp(&s, "static inline uint2 rsc(uint2 c, float4 s) { return (s.x == 1.0f && s.y == 1.0f) ? c : uint2(floor((float2(c) + 0.5f) * s.xy)); }\n");
     sp(&s, "static inline float2 uvs(float2 uv, float4 s) { return (s.z == 1.0f && s.w == 1.0f) ? uv : min(uv, 1.0f) * s.zw; }\n");
     sp(&s, "static inline uint2 rscf(uint2 c, float4 s, float4 r, float2 p) { if (s.x == 1.0f && s.y == 1.0f) return c;"
-           " if (any(s.xy != r.xy)) return uint2(floor((float2(c) + 0.5f) * s.xy));"
-           " return uint2(floor(float2(c) * s.xy) + floor(fract((p - r.zw) / r.xy) * s.xy)); }\n");
+           " float2 dn = floor((float2(c) + 0.5f) * s.xy);"
+           " if (any(s.xy != r.xy)) return uint2(dn);"
+           " float2 q = floor(p - r.zw), g = floor((q + 0.5f) / s.xy);"
+           " float2 up = q + floor((float2(c) - g) * s.xy + 0.5f);"
+           " return uint2(max(select(dn, up, s.xy >= 1.0f), float2(0.0f))); }\n");  // (the GLSL helper's note, issue #30)
     sp(&s, "static inline float2 hx(uint v, uint swz) { if (swz == 1u) return float2(as_type<float>(v)); float2 h = float2(as_type<half2>(v)); return swz == 2u ? h.xx : swz == 3u ? h.yy : h; }\n");
     // merges on half2 lanes rather than with integer masks: on an M1 (macOS 15.0.1) the Metal compiler miscompiled
     // (old & 0xFFFF0000u) | lo in Link's body shader - the merged low half read back as a constant 512.0 and Link

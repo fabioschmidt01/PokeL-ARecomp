@@ -56,6 +56,7 @@ typedef struct {
     bool reverb;         // room reverb effect
     bool movie_audio;
     bool show_fps;
+    bool discord;  // Discord Rich Presence: "Playing PokeL-ARecomp" on the player's profile (runtime/discord_presence.c)
     bool fps60;  // Pokémon Z-A: its frame clock at 1/60 s per frame (runtime/hle/framepace.c)
     bool framegen;  // Frame generation: interpolate intermediate frames (90-120 fps) via optical flow & temporal pacing
     bool hud_decoupling; // HUD Decoupling: isolate 3D scene from 2D interface via hdr_snapshot for clean interpolation

@@ -22,9 +22,11 @@ bool build_cache_clear(const char *game_dir, char *why, size_t cap);
 bool build_cache_generation(BuildCache *cache, const char *module, int *chunks);
 bool build_cache_save_generation(BuildCache *cache, const char *module, int chunks, char *why, size_t cap);
 // -1: source unavailable, 0: compile needed, 1: validated completed object. Always fills source_hash on success.
-int build_cache_object(BuildCache *cache, const char *stem, const char *source, char source_hash[65]);
-bool build_cache_save_object(BuildCache *cache, const char *stem, const char *source, const char *source_hash,
-                             char *why, size_t cap);
+// variant: how the object is compiled when that isn't in the source ("" for most; gamebuild.c: a giant function
+// compiled optimised): an object made another way doesn't validate, and is compiled again.
+int build_cache_object(BuildCache *cache, const char *stem, const char *source, const char *variant, char source_hash[65]);
+bool build_cache_save_object(BuildCache *cache, const char *stem, const char *source, const char *variant,
+                             const char *source_hash, char *why, size_t cap);
 // Publishes <name>.tmp with its .id, preserving the old pair on failure. Success keeps only objects and receipts.
 bool build_cache_publish(BuildCache *cache, const char *name, const char *runtime_id, char *why,
                          size_t cap);

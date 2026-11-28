@@ -57,7 +57,9 @@ static bool cheats_off(void) { const char *e = getenv("LARECOMP_CHEATS"); return
 // The main module's text size, from exefs/main's NSO header (+0x18: the text segment's decompressed size)
 static void text_size_read(void) {
     FILE *f = fopen("extracted/exefs/main", "rb");
-    uint8_t h[0x20];
+    uint8_t h[0x30];  // (through +0x24, the read-only segment's offset: a 0x20 buffer read it from past its end, the
+                      // code's end came out as the text size, and a master code's cave at text end was dropped while
+                      // the branch into it was kept - "no function at 70032a5690" in battle with Mastercode on)
     if (f && fread(h, 1, sizeof h, f) == sizeof h && !memcmp(h, "NSO0", 4)) {
         memcpy(&g_text_size, h + 0x18, 4);
         memcpy(&g_code_end, h + 0x14 + 0x10, 4);  // (the read-only segment's memory offset)
@@ -196,7 +198,7 @@ static uint64_t code_hash(void) {
     uint64_t h = 0;
     for (int i = 0; i < g_n; i++) {
         if (!g_cheats[i].on || !g_cheats[i].code || g_cheats[i].bad) continue;
-        if (!h) h = 1469598103934665603ull;
+        if (!h) h = 1469598103934665603ull ^ 2;  // (^ 2: builds made before the cave fix in text_size_read are rebuilt)
         for (int k = 0; k < g_cheats[i].nops; k++) h = (h ^ g_cheats[i].ops[k]) * 0x100000001B3ull;
     }
     return h;
@@ -286,6 +288,7 @@ bool pla_cheats_patch_nso(const char *src, const char *dst) {
         memcpy(hdr + 0xC, &clear, 4);  // (no compressed segments, no hash checks)
         for (int i = 0; i < 3; i++) {
             memcpy(hdr + 0x10 + 0x10 * i, &at, 4);
+            memcpy(hdr + 0x18 + 0x10 * i, &size[i], 4);  // (its size: the text segment may have grown, above)
             memcpy(hdr + 0x60 + 4 * i, &size[i], 4);
             at += size[i];
         }

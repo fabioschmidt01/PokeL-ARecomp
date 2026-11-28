@@ -608,11 +608,38 @@ static void render_frame(Renderer *r, float *stereo) {
 }
 
 // Output gain: menu volume times LARECOMP_AUDIO_GAIN (applied live).
-static void apply_gain(SDL_AudioStream *st) {
+static float total_gain(void) {
     static double env = -1;
     if (env < 0) env = getenv("LARECOMP_AUDIO_GAIN") ? atof(getenv("LARECOMP_AUDIO_GAIN")) : 1.0;
-    float g = (float)(env * g_settings.volume);
+    return (float)(env * g_settings.volume);
+}
+static void apply_gain(SDL_AudioStream *st) {
+    float g = total_gain();
     if (st && SDL_GetAudioStreamGain(st) != g) SDL_SetAudioStreamGain(st, g);
+}
+
+// audout above 100%: Pokémon Legends: Arceus's whole mix comes out ~20-30 dB below a normal game's (its music decodes
+// peaking at exactly -30 dBFS and the game's Wwise mix doesn't bring it up here - issue #17, still looked into), so the
+// menu's volume goes to 800%. Turned up that far the loud moments would clip: the gain is applied here with a peak
+// limiter instead of by SDL - instant attack, ~150 ms release, ceiling 0.9 - so the quiet parts come up and the peaks
+// are held under full scale. Up to 100% nothing changes (SDL's gain, as before).
+typedef struct { float env; } Limiter;
+static void gain_limit_s16(Limiter *lm, const int16_t *in, int16_t *out, uint64_t frames, uint32_t ch, uint32_t rate, float g) {
+    const float ceiling = 0.9f, rel = expf(-1.0f / (0.15f * (float)(rate ? rate : 48000)));
+    for (uint64_t i = 0; i < frames; i++) {
+        float peak = 0, s[8];
+        for (uint32_t c = 0; c < ch && c < 8; c++) {
+            s[c] = in[i * ch + c] * (g / 32768.0f);
+            float a = fabsf(s[c]);
+            if (a > peak) peak = a;
+        }
+        lm->env = peak > lm->env ? peak : lm->env * rel + peak * (1 - rel);
+        float k = lm->env > ceiling ? ceiling / lm->env : 1.0f;
+        for (uint32_t c = 0; c < ch && c < 8; c++) {
+            float v = s[c] * k * 32767.0f;
+            out[i * ch + c] = (int16_t)(v > 32767.0f ? 32767.0f : v < -32768.0f ? -32768.0f : v);
+        }
+    }
 }
 
 static void wav_header(FILE *f, uint32_t bytes) {
@@ -1124,7 +1151,22 @@ static void *audout_thread(void *arg) {
         if (!SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(a->stream), &dev, &dev_frames) || dev_frames <= 0)
             dev_frames = 1024;
         target = 2 * dev_frames * 2 * (int)ch;  // bytes of s16 at the source rate (close enough at 48 kHz)
+        // Pokémon Legends: Arceus mixes all of its sound itself (Wwise, on its own thread) and hands audout the result.
+        // Two device periods are ~20 ms on most systems: whenever that thread came late by more than that (a busy CPU,
+        // a shader build, the Steam Deck's four cores) the device read an empty queue and played a gap - clicks and
+        // crackle, the "hiss" of issue #17. A floor in milliseconds gives the mixer slack; the latency it adds is
+        // below what a player notices. LARECOMP_AUDOUT_QUEUE_MS=<ms> (0: two device periods, as before).
+        const char *qe = getenv("LARECOMP_AUDOUT_QUEUE_MS");
+        int floor_ms = qe ? atoi(qe) : 64;
+        int floor_bytes = floor_ms > 0 ? (int)((int64_t)floor_ms * (a->rate ? a->rate : 48000) / 1000) * 2 * (int)ch : 0;
+        if (floor_bytes > target) target = floor_bytes;
+        LOG("[audout] queue: %d ms ahead of the device (period %d frames)\n",
+            target / (2 * (int)ch) * 1000 / (int)(a->rate ? a->rate : 48000), dev_frames);
     }
+    uint64_t starved = 0, starved_total = 0, starve_window = 0;  // (the device found the queue empty: an audible gap)
+    Limiter lim = {0};
+    int16_t *boost = NULL;  // (the buffer with the gain above 100% applied: gain_limit_s16)
+    uint64_t boost_cap = 0;
     while (!a->quit) {
         a->loops++;
         pthread_mutex_lock(&a->lock);
@@ -1134,7 +1176,26 @@ static void *audout_thread(void *arg) {
         if (!size) { struct timespec ts = {0, 1000000}; nanosleep(&ts, NULL); continue; }
         uint64_t frames = size / (2 * ch);
         if (a->stream) {
-            apply_gain(a->stream);
+            float g = total_gain();
+            if (g > 1.0f) {  // (louder than the game's own level: our limiter, SDL at unity)
+                if (SDL_GetAudioStreamGain(a->stream) != 1.0f) SDL_SetAudioStreamGain(a->stream, 1.0f);
+                if (data && size > boost_cap) { free(boost); boost = malloc(size); boost_cap = boost ? size : 0; }
+                if (data && boost) {
+                    gain_limit_s16(&lim, (const int16_t *)(uintptr_t)data, boost, frames, ch, a->rate, g);
+                    data = (uint64_t)(uintptr_t)boost;
+                }
+            } else {
+                apply_gain(a->stream);
+                lim.env = 0;
+            }
+            if (a->played && SDL_GetAudioStreamQueued(a->stream) <= 0) starved++, starved_total++;
+            uint64_t t_ns = SDL_GetTicksNS();
+            if (!starve_window) starve_window = t_ns;
+            if (t_ns - starve_window >= 10000000000ull) {  // (one line per 10 s with gaps: none while the sound is clean)
+                if (starved) LOG("[audout] the sound ran dry %llu time(s) in 10 s (%llu so far): the game's mixer came late\n",
+                                 (unsigned long long)starved, (unsigned long long)starved_total);
+                starved = 0, starve_window = t_ns;
+            }
             if (data) SDL_PutAudioStreamData(a->stream, (const void *)(uintptr_t)data, (int)size);
             // a device that stops pulling (seen with PulseAudio) must not hold the buffer forever: the game's audio
             // thread waits for the release and everything else waits for it. Past a few buffers' time, let go.
@@ -1169,6 +1230,7 @@ static void *audout_thread(void *arg) {
         kernel_signal(a->event);
         pthread_mutex_unlock(&g_klock);
     }
+    free(boost);
     return NULL;
 }
 
