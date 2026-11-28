@@ -54,7 +54,9 @@ static void append(char *dst, size_t cap, const char *s, size_t len) {
 // The PC, from the log's first lines (main.c log_system and the Vulkan device setup write them): one line each
 static void system_lines(const char *log_head, char *out, size_t cap) {
     static const char *const keys[] = {"[system]", "[vk] using", "[vk] gpu ", "[settings] recommended", "[settings] loaded",
-                                       "[game]", "[pcore] hybrid", "[audout] opened"};
+                                       "[game]", "[pcore] hybrid", "[audout] opened",
+                                       // (the mods and cheats on, the Vulkan features in use: the usual suspects)
+                                       "[mods] on:", "[cheats]", "[vk] Vulkan 1."};
     out[0] = 0;
     for (const char *p = log_head; p && *p;) {
         const char *e = strchr(p, '\n');

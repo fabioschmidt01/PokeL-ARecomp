@@ -213,8 +213,8 @@ def render(entries, total):
            "This is an automatic summary of the LAS Recomp log files attached to this issue. It only reads the logs, "
            "so a person will still look at the details.",
            "",
-           "For a new report, please attach `lasrecomp.log` from LAS Recomp's data folder (it always holds the latest "
-           "run; `lasrecomp-backup-*.log` there are the earlier runs)."]
+           "For a new report, please attach `PokeL-ARecomp.log` from the logs folder (it always holds the latest "
+           "run; `PokeL-ARecomp-<date>.log` there are the earlier runs)."]
     for k, (src, r) in enumerate(entries):
         out += ["", f"#### {'Newest log' if k == 0 else 'Earlier log'}: {src}"]
         out.append(summarise(r) if isinstance(r, dict) else f"- Could not read this log: {clean(r, 120)}")
@@ -274,7 +274,7 @@ def attachments(text):
     seen, out = set(), []
     for u in ATTACH_RE.findall(text or ""):
         name = urllib.parse.unquote(u.rsplit("/", 1)[1]).lower()
-        if name.startswith("lasrecomp") and name.endswith((".log", ".txt")) and u not in seen:
+        if name.lower().startswith(("lasrecomp", "pokel-arecomp")) and name.endswith((".log", ".txt")) and u not in seen:
             seen.add(u)
             out.append(u)
     return out

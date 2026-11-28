@@ -85,7 +85,7 @@ O código de máquina ARM64 do jogo é traduzido antecipadamente (AOT) para C e 
 ### Estabilidade
 - **Listas de comandos protegidas contra sobrescrita**: o jogo reaproveita a memória de comandos muito antes de o port terminar de traduzi-la. Agora as listas ficam na memória do próprio port até serem traduzidas. Isso corrigiu os crashes na Floaro Main Street, em Jubilife ([#7](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/7), [#12](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/12)).
 - **Serviço de rede offline**: funções que tentam ficar online (por exemplo *Conectar à internet* no menu) recebem a resposta de que o Switch está sem internet, em vez de derrubar o jogo.
-- **Log de diagnóstico**: o `logs/lasrecomp.log` mostra a velocidade do jogo em relação ao tempo real (`[speed]`, a cada 10 s) e cada configuração alterada no jogo (`[settings] changed`), o que ajuda nos relatórios de bug.
+- **Log de diagnóstico**: o `logs/PokeL-ARecomp.log` mostra a velocidade do jogo em relação ao tempo real (`[speed]`, a cada 10 s) e cada configuração alterada no jogo (`[settings] changed`), o que ajuda nos relatórios de bug.
 
 ### Cheats — 🧪 Experimental
 - Arquivos de cheats do Atmosphere da versão 1.1.1 (`AEE8F150DDA1B5A8.txt`, ou a pasta `atmosphere` inteira) vão na pasta `cheats` ao lado do `PokeL-ARecomp.exe`. **F1 > Cheats** lista cada um com um botão de liga/desliga.
@@ -120,8 +120,8 @@ O código de máquina ARM64 do jogo é traduzido antecipadamente (AOT) para C e 
 | Componente | Mínimo | Recomendado |
 |---|---|---|
 | **Sistema Operacional** | Windows 10/11 64-bit ou Linux x86-64 (glibc 2.35+) | Windows 11 ou Linux Moderno |
-| **Processador** | x86-64 com suporte a AVX2 (4 Núcleos) | Intel Xeon E5 v3/v4 / Core i5/i7/i9 ou AMD Ryzen (8+ Núcleos) |
-| **Placa de Vídeo** | GPU compatível com Vulkan 1.3 (4 GB VRAM) | **Intel Arc B580 (12 GB)** / RTX 3060+ / RX 6600+ |
+| **Processador** | x86-64 com suporte a AVX2 (4 Núcleos). CPUs só com AVX1 (ex.: Xeon v2 / X79, Sandy / Ivy Bridge) também funcionam: o código do jogo é compilado num modo de compatibilidade, automaticamente e um pouco mais lento | Intel Xeon E5 v3/v4 / Core i5/i7/i9 ou AMD Ryzen (8+ Núcleos) |
+| **Placa de Vídeo** | GPU com Vulkan 1.2 (1.3 recomendado) e driver atualizado (4 GB VRAM) | **Intel Arc B580 (12 GB)** / RTX 3060+ / RX 6600+ |
 | **Memória RAM** | 8 GB RAM | 16 GB+ RAM |
 | **Armazenamento** | ~12 GB de espaço livre | SSD / NVMe |
 
@@ -142,6 +142,15 @@ O código de máquina ARM64 do jogo é traduzido antecipadamente (AOT) para C e 
 7. Clique em **Jogar** e aproveite sua aventura por Hisui!
 
 ---
+
+## Perguntas Frequentes
+
+- **O som está muito baixo / tem chiado na tela título.** Problema conhecido ([#17](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/17)): a mistura do jogo sai mais baixa do que deveria. Aumente **F1 > Áudio > Volume** acima de 100% (vai até 800%, com um limitador para os momentos altos não distorcerem).
+- **Caixas cinza no texto de *Estilo Forte / Ágil*.** Problema conhecido ([#26](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/26)). Se o próprio texto tiver um **retângulo escuro atrás**, isso vem da imagem de um mod de tradução, não do PokeL-ARecomp: desligue o mod em **Mods** na tela inicial para comparar.
+- **Desligar o status no Discord:** **F1 > Jogo > Status no Discord**.
+- **Onde ficam os logs?** Na pasta **`logs`** ao lado do `PokeL-ARecomp.exe` (AppImage no Linux: `~/.local/share/plarecomp/logs`). O `PokeL-ARecomp.log` é o da última vez que o jogo rodou.
+- **O jogo não abre / o driver de vídeo travou.** Atualize o driver da placa de vídeo pelo site do fabricante (NVIDIA / AMD / Intel), não pelo Windows Update: driver antigo é a causa mais comum. Depois apague a pasta `cache` ao lado do exe e tente de novo.
+- **A compilação do jogo falhou.** Desligue os cheats de código (F1 > Cheats) e tente de novo; confira se há ~4 GB livres. Se continuar falhando, abra uma issue com o log mais recente.
 
 ## Como Reportar um Bug
 

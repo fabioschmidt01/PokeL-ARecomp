@@ -121,7 +121,7 @@ void rt_crash_explain(char *out, size_t n, const char *log_path) {
                  "happening, please report it with the log file below.");
     } else if (has("VK_") || has("Vulkan")) {
         snprintf(head, sizeof head, "Graphics driver error");
-        snprintf(what, sizeof what, "%s needs a graphics driver with Vulkan 1.3: install the latest driver for "
+        snprintf(what, sizeof what, "%s needs a graphics driver with Vulkan 1.2 or newer: install the latest driver for "
                  "your GPU (NVIDIA, AMD or Intel). If it keeps happening, please report it with the log file below.", app);
     } else if (has("out of memory") || has("cannot allocate") || has("alloc failed")) {
         snprintf(head, sizeof head, "Out of memory");

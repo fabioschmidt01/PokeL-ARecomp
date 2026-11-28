@@ -92,7 +92,7 @@ The game's ARM64 machine code is translated ahead-of-time (AOT) into C and compi
 - **Performance tip:** overlays that hook into the game (RivaTuner / MSI Afterburner, OBS game capture, Discord overlay...) cost a lot here: on the test machine closing them cut the worst camera-turn hitch from 244 ms to 82 ms ([#10](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/10)).
 - **Command lists are protected from being overwritten**: the game hands its command memory out again much sooner than this port can translate it. Lists are now kept in the port's own memory until they are translated. This fixed the crashes in Jubilife's Floaro Main Street ([#7](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/7), [#12](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/12)).
 - **Offline network service**: features that try to go online (for example *Connect to the internet* in the menu) are told the Switch is offline instead of crashing the game.
-- **Diagnostic log**: `logs/lasrecomp.log` shows game speed vs real time (`[speed]`, every 10 s) and every setting changed in game (`[settings] changed`), which helps with bug reports.
+- **Diagnostic log**: `logs/PokeL-ARecomp.log` shows game speed vs real time (`[speed]`, every 10 s) and every setting changed in game (`[settings] changed`), which helps with bug reports.
 
 ### Saves & Safety
 - **Automatic Save Backup Rotation**: Creates timestamped backups in `save/backups/main_YYYYMMDD_HHMMSS.bak` whenever the game commits save data, retaining the 10 most recent copies.
@@ -118,8 +118,8 @@ The game's ARM64 machine code is translated ahead-of-time (AOT) into C and compi
 | Component | Minimum | Recommended |
 |---|---|---|
 | **Operating System** | Windows 10/11 64-bit or Linux x86-64 (glibc 2.35+) | Windows 11 / Modern Linux |
-| **Processor** | x86-64 with AVX2 (4 Cores) | Intel Xeon E5 / Core i5/i7/i9 or AMD Ryzen (8+ Cores) |
-| **Graphics Card** | Vulkan 1.3 compatible GPU (4 GB VRAM) | **Intel Arc B580 (12 GB)** / RTX 3060+ / RX 6600+ |
+| **Processor** | x86-64 with AVX2 (4 Cores). CPUs with only AVX1 (e.g. Xeon v2 / X79, Sandy / Ivy Bridge) also work: the game code is compiled in a compatibility mode, automatically and a little slower | Intel Xeon E5 / Core i5/i7/i9 or AMD Ryzen (8+ Cores) |
+| **Graphics Card** | GPU with Vulkan 1.2 (1.3 recommended) and an up-to-date driver (4 GB VRAM) | **Intel Arc B580 (12 GB)** / RTX 3060+ / RX 6600+ |
 | **System Memory** | 8 GB RAM | 16 GB+ RAM |
 | **Storage** | ~12 GB free space | SSD / NVMe |
 
@@ -140,6 +140,15 @@ The game's ARM64 machine code is translated ahead-of-time (AOT) into C and compi
 7. Click **Play** and enjoy exploring Hisui!
 
 ---
+
+## FAQ
+
+- **The sound is very quiet / there's hiss on the title screen.** Known issue ([#17](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/17)): the game's mix comes out lower than it should. Turn **F1 > Audio > Volume** above 100% (it goes up to 800%, with a limiter so loud moments don't distort).
+- **Grey boxes around *Strong / Agile Style* text.** Known issue ([#26](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/26)). If the text itself has a **dark rectangle behind it**, that comes from a translation mod's image, not from PokeL-ARecomp: turn the mod off in **Mods** on the start screen to compare.
+- **Turn off the Discord status:** **F1 > Game > Discord status**.
+- **Where are the logs?** In the **`logs`** folder next to `PokeL-ARecomp.exe` (Linux AppImage: `~/.local/share/plarecomp/logs`). `PokeL-ARecomp.log` is the newest run.
+- **The game won't start / the graphics driver crashed.** Update your graphics card's driver from the vendor's site (NVIDIA / AMD / Intel), not Windows Update: old drivers are the most common cause. Then delete the `cache` folder next to the exe and try again.
+- **The game code build failed.** Turn code cheats off (F1 > Cheats) and try again; check there are ~4 GB free. If it keeps failing, open an issue with the newest log.
 
 ## Reporting a Bug
 

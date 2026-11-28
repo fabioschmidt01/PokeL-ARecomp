@@ -970,7 +970,7 @@ static void tab_audio(void) {
     opt_begin("##audio", ImGui::GetFontSize() / 34);
     opt_section(TR("Sound", "Som"));
     float pct = roundf(g_settings.volume * 100);
-    if (opt_slider(TR("Volume", "Volume"), &pct, 0, 800, 10, 100, "%g%%",
+    if (opt_slider(TR("Volume", "Volume"), &pct, 0, 800, 10, 300, "%g%%",
                    TR("The game's volume. 100% is the game's own level; above it, louder, with a limiter that keeps the "
                       "loud moments from distorting (the game's sound comes out quieter than it should for now, issue #17).",
                       "O volume do jogo. 100% é o nível do próprio jogo; acima disso, mais alto, com um limitador que "

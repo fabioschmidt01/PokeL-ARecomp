@@ -55,6 +55,7 @@ bool vk_frame_begin(const float clear[4]);
 void vk_frame_end(const char *shot_path);
 void *vk_frame_cmd(void);
 bool vk_imgui_backend_init(void);
+extern "C" const char *vk_driver_advice(bool pt);  // (runtime/nvn/vulkan/device.c: an old graphics driver)
 void vk_imgui_backend_shutdown(void);
 uint64_t vk_imgui_texture_rgba(const void *rgba, int w, int h);
 #endif
@@ -103,7 +104,7 @@ static const char *build_version(const uint8_t id[8]) {
 static bool build_is_za(const uint8_t id[8]) { return build_version(id) && memcmp(id, BUILD_ID, 8); }
 // The release tag this build is (also names the release files; Makefile / tools/bundle_macos.sh / make_dmg.sh read
 // it): PokeL-ARecomp's v<major>.<minor>.<patch>.
-#define LARECOMP_VERSION "v0.27.1"
+#define LARECOMP_VERSION "v0.27.2"
 extern "C" const char *rt_version(void) { return LARECOMP_VERSION; }  // (runtime/main.c: the log's first line)
 extern "C" const char *larecomp_version(void) { return LARECOMP_VERSION; }  // (the shader caches' tag)
 
@@ -146,8 +147,12 @@ static long long g_update_size;
 static pthread_mutex_t g_update_lock = PTHREAD_MUTEX_INITIALIZER;
 #define UPDATE_ASSET "PokeL-ARecomp-windows-x64.zip"
 
+// The update check (once per launch, a background thread): GitHub's release list for this repository, the newest
+// vN.N.N above this build's LARECOMP_VERSION - the bottom bar then says "New version ... available", a link to its
+// release page. LARECOMP_NO_UPDATE_CHECK=1: no check. The in-place updater ("Update now": download the Windows zip and
+// swap the program's files) stays hidden until it is tested with this project's zips: LARECOMP_UPDATER=1 shows it.
+static bool updater_on(void) { const char *e = getenv("LARECOMP_UPDATER"); return e && atoi(e); }
 static void *update_thread(void *) {
-    return NULL;  // (off for now: this project's own releases, above, once the updater is tested with them)
     std::string body;
     if (const char *t = getenv("LARECOMP_UPDATE_TAGS")) {  // (test) "beta_2,v1.0.0": these releases, no network
         for (const char *p = t; *p;) {
@@ -430,7 +435,7 @@ static const char *fail_hint(int k, bool pt) {
         "Make sure there's about 4 GB free and try again. If it keeps happening, report it on GitHub.",
         "Put the prod.keys (and title.keys) dumped from your own Switch in the folder with the game files. Any file "
         "name works (prod.keys.txt, keys.txt...): it is recognized by what is inside it.",
-        "The full reason is in logs/lasrecomp.log, in the program's folder."};
+        "The full reason is in logs/PokeL-ARecomp.log, in the program's folder."};
     static const char *const ptb[] = {
         "",
         "Escolha a pasta com o seu Pokémon Legends: Arceus extraído (pastas exefs e romfs), ou com o seu dump (.xci / .nsp) "
@@ -442,7 +447,7 @@ static const char *fail_hint(int k, bool pt) {
         "Veja se há uns 4 GB livres e tente de novo. Se continuar, avise no GitHub.",
         "Coloque o prod.keys (e o title.keys) do seu próprio Switch na pasta dos arquivos do jogo. Qualquer nome serve "
         "(prod.keys.txt, keys.txt...): ele é reconhecido pelo conteúdo.",
-        "O motivo completo está em logs/lasrecomp.log, na pasta do programa."};
+        "O motivo completo está em logs/PokeL-ARecomp.log, na pasta do programa."};
     return k >= 1 && k <= 8 ? (pt ? ptb : en)[k] : "";
 }
 static void set_failure(int k, const std::string &detail = "") {
@@ -2007,6 +2012,58 @@ static void reveal_folder(const std::string &dir) {
     SDL_OpenURL(url.c_str());
 }
 
+// "Save logs to...": the logs (PokeL-ARecomp.log, its backups, play.log), larecomp.ini and the newest crash report copied
+// into a folder the player picks (the Desktop, say), so sending them is easy - on Linux the data folder is hidden
+// (~/.local/share/plarecomp). The copy goes into <folder>/PokeL-ARecomp-logs-<date>; the result shows on the bottom bar.
+static std::string g_logs_saved;  // (the bottom bar's note: where they went, or that it failed)
+static bool copy_one(const std::string &from, const std::string &to) {
+    FILE *in = fopen(from.c_str(), "rb");
+    if (!in) return false;
+    FILE *out = fopen(to.c_str(), "wb");
+    if (!out) { fclose(in); return false; }
+    char buf[1 << 16];
+    size_t n;
+    bool ok = true;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0) ok &= fwrite(buf, 1, n, out) == n;
+    fclose(in);
+    ok &= fclose(out) == 0;
+    return ok;
+}
+static void SDLCALL picked_logs_dir(void *, const char *const *list, int) {
+    if (!list || !list[0]) return;
+    char when[32];
+    time_t now = time(NULL);
+    strftime(when, sizeof when, "%Y%m%d-%H%M%S", localtime(&now));
+    std::string dst = std::string(list[0]) + "/PokeL-ARecomp-logs-" + when;
+    std::string root = rt_data_root();
+    int copied = 0;
+    if (SDL_CreateDirectory(dst.c_str())) {
+        if (copy_one(root + "/larecomp.ini", dst + "/larecomp.ini")) copied++;
+        std::string newest_report;
+        int nfiles = 0;
+        char **names = SDL_GlobDirectory((root + "/logs").c_str(), NULL, 0, &nfiles);
+        for (int i = 0; names && i < nfiles; i++) {
+            std::string nm = names[i];
+            if (nm.size() > 4 && nm.compare(nm.size() - 4, 4, ".log") == 0 && nm.find('/') == std::string::npos)
+                copied += copy_one(root + "/logs/" + nm, dst + "/" + nm);
+            else if (nm.rfind("report-", 0) == 0 && nm.find('/') == std::string::npos && nm > newest_report)
+                newest_report = nm;
+        }
+        SDL_free(names);
+        if (!newest_report.empty()) {  // (the newest crash report's files, in their own folder)
+            std::string rd = dst + "/" + newest_report;
+            SDL_CreateDirectory(rd.c_str());
+            int nr = 0;
+            char **rn = SDL_GlobDirectory((root + "/logs/" + newest_report).c_str(), NULL, 0, &nr);
+            for (int i = 0; rn && i < nr; i++) copied += copy_one(root + "/logs/" + newest_report + "/" + rn[i], rd + "/" + rn[i]);
+            SDL_free(rn);
+        }
+    }
+    g_logs_saved = copied ? std::string(TR("Logs saved to ", "Logs salvos em ")) + dst
+                          : std::string(TR("Couldn't save the logs to ", "Não foi possível salvar os logs em ")) + list[0];
+    if (copied) reveal_folder(dst);
+}
+
 // Settings' first tab, on the start screen only: the set-up game files (size, delete) and the player's own Switch
 // fonts (import / back to the substitute)
 static SDL_Window *g_launcher_win;
@@ -2820,34 +2877,50 @@ extern "C" void launcher_run(const char *root) {
                     }
                     {   // the time since the click, and the button that opens the live log below
                         int el = (int)(ImGui::GetTime() - build_t0);
-                        char tm[48];
-                        snprintf(tm, sizeof tm, "%s %02d:%02d:%02d", TR("Time", "Tempo"), el / 3600, el / 60 % 60, el % 60);
+                        char tm[96];
+                        int n = snprintf(tm, sizeof tm, "%s %02d:%02d:%02d", TR("Time", "Tempo"), el / 3600, el / 60 % 60, el % 60);
+                        // (the time left, from the bar's pace once it has moved a little: a rough guide, never shown below 1 min)
+                        if (f > 0.05f && f < 0.99f && el > 30) {
+                            int left = (int)(el * (1 - f) / f / 60) + 1;
+                            snprintf(tm + n, sizeof tm - n, TR("  ·  ~%d min left", "  ·  faltam ~%d min"), left);
+                        }
                         ImVec2 ts = text_size(F_LABEL, 17, tm);
                         text(dl, F_LABEL, 17, x + w - 24 - ts.x, cy + 22, C_TEXT, tm);
                         const char *lbl = show_build_log ? TR("Hide log", "Esconder log") : TR("Show log", "Ver log");
                         if (button("##build_log", lbl, x + w - 24 - 170, cy + ch - 54, 170, 40, BTN_SECONDARY))
                             show_build_log = !show_build_log;
                     }
-                    if (show_build_log) {  // the live log (runtime/gamebuild.c gamebuild_log_text), along the bottom
-                        static char logbuf[400 * 200];
-                        gamebuild_log_text(logbuf, sizeof logbuf);
-                        float lx = 24, lw = W_ - 48, lh = 200, ly = H_ - lh - 44;
-                        panel(dl, lx, ly, lw, lh);
-                        ImGui::SetCursorScreenPos(P(lx + 10, ly + 8));
-                        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
-                        ImGui::BeginChild("##build_log_view", ImVec2((lw - 20) * g_s, (lh - 16) * g_s), false,
-                                          ImGuiWindowFlags_HorizontalScrollbar);
-                        bool at_end = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4;
-                        ImGui::TextUnformatted(logbuf[0] ? logbuf : TR("(waiting for the build to start...)",
-                                                                       "(esperando a compilação começar...)"));
-                        if (at_end) ImGui::SetScrollHereY(1.0f);  // (follows the end unless scrolled up to read)
-                        ImGui::EndChild();
-                        ImGui::PopStyleColor();
+                    if (!show_build_log) {  // (PLAY waits, greyed out: the live log takes its row while open)
+                        button("##play_wait", TR("PLAY", "JOGAR"), x, cy + ch + 26, 200, 60, BTN_PRIMARY, false, IC_PLAY, F_BTN, 24);
+                        text(dl, F_BODY, 14, x + 220, cy + ch + 46, C_MUTED,
+                             TR("After an update only what changed is compiled again.",
+                                "Depois de atualizações, só o que mudou é compilado de novo."));
+                    } else {
+                        {  // the live log (runtime/gamebuild.c gamebuild_log_text), along the bottom
+                            static char logbuf[400 * 200];
+                            gamebuild_log_text(logbuf, sizeof logbuf);
+                            float lx = x, lw = W_ - x - 24, ly = cy + ch + 16, lh = H_ - 44 - ly;  // (in the PLAY row's place, under the panel)
+                            panel(dl, lx, ly, lw, lh, IM_COL32(6, 12, 22, 250));
+                            {   // copy it all (to paste into an issue) / the logs folder (the build's files to attach)
+                                float bw = 150, by = ly + 8, bx = lx + lw - 12 - bw;
+                                if (button("##log_folder", TR("Logs folder", "Pasta de logs"), bx, by, bw, 34, BTN_GHOST, true, IC_FOLDER))
+                                    reveal_folder("logs");
+                                if (button("##log_copy", TR("Copy log", "Copiar log"), bx - 8 - bw, by, bw, 34, BTN_GHOST))
+                                    SDL_SetClipboardText(logbuf);
+                                lw -= 2 * bw + 20;  // (the text beside them)
+                            }
+                            ImGui::SetCursorScreenPos(P(lx + 10, ly + 8));
+                            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+                            ImGui::BeginChild("##build_log_view", ImVec2((lw - 20) * g_s, (lh - 16) * g_s), false,
+                                              ImGuiWindowFlags_HorizontalScrollbar);
+                            bool at_end = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4;
+                            ImGui::TextUnformatted(logbuf[0] ? logbuf : TR("(waiting for the build to start...)",
+                                                                           "(esperando a compilação começar...)"));
+                            if (at_end) ImGui::SetScrollHereY(1.0f);  // (follows the end unless scrolled up to read)
+                            ImGui::EndChild();
+                            ImGui::PopStyleColor();
+                        }
                     }
-                    button("##play_wait", TR("PLAY", "JOGAR"), x, cy + ch + 26, 200, 60, BTN_PRIMARY, false, IC_PLAY, F_BTN, 24);
-                    text(dl, F_BODY, 14, x + 220, cy + ch + 46, C_MUTED,
-                         TR("After an update only what changed is compiled again.",
-                            "Depois de atualizações, só o que mudou é compilado de novo."));
                     bar = {C_GOLD, TR("Setting up the game...", "Preparando o jogo...")};
                 } else if (!ready || g_changing_folder) {
                     // ---- not set up (or choosing another dump): the folder with the dump + keys, then set up
@@ -2943,7 +3016,21 @@ extern "C" void launcher_run(const char *root) {
                     cx += chip(dl, cx, ty, IC_LAYERS, mods_t) + 8;
                     cx += chip(dl, cx, ty, IC_GAMEPAD, active_controller_label()) + 8;
                     if (g_save_time) chip(dl, cx, ty, IC_SAVE, std::string(TR("Save from ", "Save de ")) + fmt_time(g_save_time));
-                    ty += 34 + 34;
+                    ty += 34;
+                    {   // this PC's likely trouble, before PLAY: an old graphics driver (#43), little RAM (#24)
+                        std::string warn;
+                        if (const char *d = vk_driver_advice(g_pt)) warn = d;
+                        int ram_mb = SDL_GetSystemRAM();
+                        if (ram_mb > 0 && ram_mb <= 8 * 1024 + 512) {
+                            if (!warn.empty()) warn += "\n";
+                            warn += TR("This PC has 8 GB of RAM or less: close the browser and other programs before playing.",
+                                       "Este PC tem 8 GB de RAM ou menos: feche o navegador e outros programas antes de jogar.");
+                        }
+                        if (!warn.empty()) {
+                            dl->AddCircleFilled(P(x + 9, ty + 10), 4 * g_s, C_GOLD_HI);  // (a dot: the launcher has no info icon)
+                            ty += text(dl, F_BODY, 14, x + 26, ty, C_GOLD_HI, warn.c_str(), w - 26).y + 12;
+                        } else ty += 34;
+                    }
                     bool pressed = button("##play", TR("PLAY", "JOGAR"), x, ty, 0, 68, BTN_PRIMARY, true, IC_PLAY, F_BTN, 26);
                     if (g_focus_play) ImGui::SetKeyboardFocusHere(-1), g_focus_play = false;
                     float pw = ImGui::GetItemRectSize().x / g_s;
@@ -3351,14 +3438,21 @@ extern "C" void launcher_run(const char *root) {
                                        "este projeto não tem ligação com eles.");
                 y += text(dl, F_BODY, 16, x, y, C_SOFT, about, w).y + 26;
                 if (button("##gh", TR("Project page (GitHub)", "Página do projeto (GitHub)"), x, y, 0, 48, BTN_SECONDARY))
-                    SDL_OpenURL("https://github.com/fabioschmidt01/PokeL-ARecomp-privado-teste");
+                    SDL_OpenURL("https://github.com/fabioschmidt01/PokeL-ARecomp");
                 float bx2 = x + ImGui::GetItemRectSize().x / g_s + 12;
                 if (button("##issues", TR("Report a problem", "Relatar um problema"), bx2, y, 0, 48, BTN_SECONDARY))
-                    SDL_OpenURL("https://github.com/fabioschmidt01/PokeL-ARecomp-privado-teste/issues");
+                    SDL_OpenURL("https://github.com/fabioschmidt01/PokeL-ARecomp/issues");
                 bx2 += ImGui::GetItemRectSize().x / g_s + 12;
                 if (button("##logs", TR("Open the logs folder", "Abrir a pasta de logs"), bx2, y, 0, 48, BTN_SECONDARY, true, IC_FOLDER))
                     reveal_folder("logs");
-                bar = {C_TEAL, TR("Thank you for playing!", "Obrigado por jogar!")};
+                y += 48 + 12;
+                if (button("##savelogs", TR("Save logs to...", "Salvar logs em..."), x, y, 0, 48, BTN_SECONDARY, true, IC_SAVE))
+                    SDL_ShowOpenFolderDialog(picked_logs_dir, NULL, g_launcher_win, NULL, false);
+                text(dl, F_BODY, 14, x + ImGui::GetItemRectSize().x / g_s + 14, y + 15, C_MUTED,
+                     TR("Copies the logs and settings to a folder you pick, to attach to a bug report.",
+                        "Copia os logs e as configurações para uma pasta que você escolher, para anexar num relatório de bug."));
+                bar = g_logs_saved.empty() ? Status{C_TEAL, TR("Thank you for playing!", "Obrigado por jogar!")}
+                                           : Status{C_GREEN, g_logs_saved.c_str()};
                 if (back_key) g_tab = TAB_PLAY, g_focus_play = true;
             }
 
@@ -3451,7 +3545,7 @@ extern "C" void launcher_run(const char *root) {
                     }
                     if (click) SDL_OpenURL((RELEASE_PAGE + upd).c_str());
 #ifdef _WIN32
-                    if (!upd_url.empty() && !busy) {  // "Update now" before it (not while the game code builds)
+                    if (!upd_url.empty() && !busy && updater_on()) {  // "Update now" before it (not while the game code builds)
                         const char *bl = TR("Update now", "Atualizar agora");
                         ImVec2 bs = text_size(F_LABEL, 14, bl);
                         float bx = lx2 - 24 - bs.x - 20, by = H_ - 24 - (bs.y + 10) / 2;

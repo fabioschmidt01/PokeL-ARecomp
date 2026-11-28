@@ -196,7 +196,7 @@ static void create_instance(void) {
         ab_inst_ext = false;  // (debug utils went with the layer)
     }
     validating = validate;
-    if (r != VK_SUCCESS) FATAL("vkCreateInstance: %d (is a Vulkan 1.3 driver installed?)\n", r);
+    if (r != VK_SUCCESS) FATAL("vkCreateInstance: %d (is a Vulkan 1.2+ driver installed? Update the graphics driver)\n", r);
     if (validate && want_ab) ab_inst_ext = true;
     ab_messenger_create();
     if (validate) {
@@ -2503,4 +2503,19 @@ int ui_run(void) {
         input_rumble_poll();
         input_led_poll();
     }
+}
+
+// (the start screen's Play page) a line about this GPU's driver when it looks too old, or NULL. Old drivers are behind
+// most "won't start" reports: issue #43, an Intel HD 520 on a 2020 driver (Vulkan 1.2.151) whose shader compiler
+// crashed on 227 of the game's shaders. Vulkan 1.2 still runs (vk.h VkCompat), but a GPU that tops out there usually
+// has a newer driver than the one installed, or is near the end of its support.
+const char *vk_driver_advice(bool pt) {
+    if (!g_vk.phys || g_vk.props.apiVersion >= VK_API_VERSION_1_3) return NULL;
+    static char msg[320];
+    snprintf(msg, sizeof msg, pt ? "Seu driver de vídeo só oferece Vulkan %u.%u. Se houver um driver mais novo para a sua placa "
+                                   "no site da NVIDIA / AMD / Intel, instale: driver antigo é a causa mais comum de travamentos."
+                                 : "Your graphics driver only offers Vulkan %u.%u. If there's a newer driver for your card on the "
+                                   "NVIDIA / AMD / Intel site, install it: old drivers are the most common cause of crashes.",
+             VK_API_VERSION_MAJOR(g_vk.props.apiVersion), VK_API_VERSION_MINOR(g_vk.props.apiVersion));
+    return msg;
 }

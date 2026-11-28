@@ -273,8 +273,8 @@ static void log_tail(const char *path, char *out, size_t n) {  // the last line 
     snprintf(out, n, "%s", nl ? nl + 1 : buf);
 }
 
-// the end of a failed step's log into lasrecomp.log: a frozen generator's last line is only PyInstaller's "unhandled
-// exception" - the Python traceback above it is what tells (players send lasrecomp.log, not .gamebuild/gen_*.log)
+// the end of a failed step's log into PokeL-ARecomp.log: a frozen generator's last line is only PyInstaller's "unhandled
+// exception" - the Python traceback above it is what tells (players send PokeL-ARecomp.log, not .gamebuild/gen_*.log)
 static void log_dump_tail(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return;

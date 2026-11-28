@@ -360,9 +360,15 @@ static void layer_init(void) {
     char names[15][256];
     int n = 0;
     settings_load();  // (the start screen's Mods page: mods_off, mods_order)
+    char off_list[512] = "";  // (the summary line below: bug reports show at once which mods were on)
     for (struct dirent *e; (e = readdir(d)) && n < 15;) {
         if (e->d_name[0] == '.' || e->d_name[0] == '_') continue;
-        if (settings_list_has(g_settings.mods_off, e->d_name)) { LOG("[fs] mod %s: off\n", e->d_name); continue; }
+        if (settings_list_has(g_settings.mods_off, e->d_name)) {
+            LOG("[fs] mod %s: off\n", e->d_name);
+            size_t l = strlen(off_list);
+            snprintf(off_list + l, sizeof off_list - l, "%s%s", l ? ", " : "", e->d_name);
+            continue;
+        }
         char p[1100];
         struct stat sb;
         snprintf(p, sizeof p, "mods/%s/romfs", e->d_name);
@@ -370,10 +376,15 @@ static void layer_init(void) {
     }
     closedir(d);
     qsort(names, n, sizeof *names, mod_cmp);
+    char on_list[1024] = "";
     for (int i = 0; i < n; i++) {
         snprintf(layer_root[nlayers++], sizeof *layer_root, "mods/%s/romfs", names[i]);
         LOG("[fs] mod: %s\n", names[i]);
+        size_t l = strlen(on_list);
+        snprintf(on_list + l, sizeof on_list - l, "%s%s", l ? ", " : "", names[i]);
     }
+    // (one line, copied into a bug report's system.txt: runtime/crash_report.c)
+    LOG("[mods] on: %s%s%s\n", n ? on_list : "none", off_list[0] ? " | off: " : "", off_list);
 }
 
 static bool layer_file(const char *path, char *out, size_t cap) {

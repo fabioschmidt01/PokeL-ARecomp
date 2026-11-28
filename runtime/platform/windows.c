@@ -350,7 +350,9 @@ void plat_thread_realtime(uint64_t period_ns) {
 int plat_thread_realtime_check(uint64_t period_ns) { (void)period_ns; return -1; }
 
 // ---- process
-// GUI launches keep their own append-only log; lasrecomp.log names the latest run, with five recent backups.
+// GUI launches keep their own append-only log; PokeL-ARecomp.log names the latest run, with five recent runs kept as
+// PokeL-ARecomp-<date>_<time>.log (until v0.27.1: lasrecomp.log and lasrecomp-backup-<filetime hex>-<pid>.log - those
+// left over are deleted once, old_scheme_logs).
 // A launcher and the game it starts share one session, so another launch cannot truncate either writer.
 static char g_log_path[MAX_PATH], g_log_latest[MAX_PATH];
 static char g_log_tag[MAX_PATH + 16];
@@ -374,11 +376,27 @@ static int newest_log(const void *a, const void *b) {
     int time = CompareFileTime(&y->created, &x->created);
     return time ? time : strcmp(y->name, x->name);
 }
-static bool session_log_name(const char *name) {  // lasrecomp-backup-<filetime hex>-<pid>.log
-    if (strncmp(name, "lasrecomp-backup-", 17)) return false;
-    const char *p = name + 17;
-    while ((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f') || *p == '-') p++;
-    return p > name + 17 && !strcmp(p, ".log");
+static bool session_log_name(const char *name) {  // PokeL-ARecomp-<YYYY-MM-DD_HH-MM-SS>[-<n>].log (or -<hex>: a kept old one)
+    if (strncmp(name, "PokeL-ARecomp-", 14)) return false;
+    const char *p = name + 14;
+    while ((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f') || *p == '-' || *p == '_') p++;
+    return p > name + 14 && !strcmp(p, ".log");
+}
+// The logs of the naming before v0.27.2 (lasrecomp.log, lasrecomp-backup-*.log): deleted, once (nothing prunes them now)
+static void old_scheme_logs(const char *dir) {
+    char pat[MAX_PATH], path[MAX_PATH];
+    snprintf(pat, sizeof pat, "%slasrecomp-backup-*.log", dir);
+    WIN32_FIND_DATAA fd;
+    HANDLE fh = FindFirstFileA(pat, &fd);
+    if (fh != INVALID_HANDLE_VALUE) {
+        do {
+            snprintf(path, sizeof path, "%s%s", dir, fd.cFileName);
+            DeleteFileA(path);  // (a log still open by a running older version stays: it can't be deleted)
+        } while (FindNextFileA(fh, &fd));
+        FindClose(fh);
+    }
+    snprintf(path, sizeof path, "%slasrecomp.log", dir);
+    DeleteFileA(path);
 }
 static void keep_legacy_log(const char *dir) {
     WIN32_FILE_ATTRIBUTE_DATA old;
@@ -393,7 +411,7 @@ static void keep_legacy_log(const char *dir) {
         ReadFile(old_file, old_tag, sizeof old_tag - 1, &got, NULL); CloseHandle(old_file);
     }
     char path[MAX_PATH];
-    snprintf(path, sizeof path, "%slasrecomp-backup-*.log", dir);
+    snprintf(path, sizeof path, "%sPokeL-ARecomp-*.log", dir);
     WIN32_FIND_DATAA data;
     HANDLE find = FindFirstFileA(path, &data);
     bool kept = false;
@@ -405,16 +423,16 @@ static void keep_legacy_log(const char *dir) {
         while (!kept && FindNextFileA(find, &data));
         FindClose(find);
     }
-    // The first launch after upgrading may only have the old lasrecomp.log; retain that report too.
+    // A latest log no kept run matches (a copy on a filesystem without hard links): retain that report too.
     if (!kept) {
         unsigned long long stamp = ((unsigned long long)old.ftCreationTime.dwHighDateTime << 32) | old.ftCreationTime.dwLowDateTime;
-        if (snprintf(path, sizeof path, "%slasrecomp-backup-%016llx-0.log", dir, stamp) < (int)sizeof path)
+        if (snprintf(path, sizeof path, "%sPokeL-ARecomp-%016llx.log", dir, stamp) < (int)sizeof path)
             CopyFileA(g_log_latest, path, TRUE);
     }
 }
 static void prune_logs(const char *dir) {
     char path[MAX_PATH];
-    if (snprintf(path, sizeof path, "%slasrecomp-backup-*.log", dir) >= (int)sizeof path) return;
+    if (snprintf(path, sizeof path, "%sPokeL-ARecomp-*.log", dir) >= (int)sizeof path) return;
     WIN32_FIND_DATAA data;
     HANDLE find = FindFirstFileA(path, &data);
     if (find == INVALID_HANDLE_VALUE) return;
@@ -441,7 +459,7 @@ static void prune_logs(const char *dir) {
     free(logs);
 }
 
-// NTFS can give the newest session both names, keeping lasrecomp.log current even after a crash. On filesystems
+// NTFS can give the newest session both names, keeping PokeL-ARecomp.log current even after a crash. On filesystems
 // without hard links, copy on exit instead. The unique session header identifies who owns the latest report;
 // creation times can collide for simultaneous launches. The startup mutex also covers this replacement.
 static void publish_log(void) {
@@ -497,7 +515,7 @@ static void log_to_file_without_console(void) {
             FindClose(fh);
         }
     }
-    if (snprintf(g_log_latest, sizeof g_log_latest, "%slasrecomp.log", dir) >= (int)sizeof g_log_latest) return;
+    if (snprintf(g_log_latest, sizeof g_log_latest, "%sPokeL-ARecomp.log", dir) >= (int)sizeof g_log_latest) return;
     unsigned long long hash = 14695981039346656037ull;
     for (const unsigned char *p = (const unsigned char *)g_log_latest; *p; p++) hash = (hash ^ *p) * 1099511628211ull;
     char mutex[64]; snprintf(mutex, sizeof mutex, "Local\\LASRecomp.logs.%016llx", hash);
@@ -505,14 +523,22 @@ static void log_to_file_without_console(void) {
     if (!lock_logs()) return;
     FILETIME now; GetSystemTimeAsFileTime(&now);
     unsigned long long stamp = ((unsigned long long)now.dwHighDateTime << 32) | now.dwLowDateTime;
-    int used = fresh ? snprintf(g_log_path, sizeof g_log_path, "%slasrecomp-backup-%016llx-%lu.log", dir, stamp,
-                               (unsigned long)GetCurrentProcessId())
-                     : snprintf(g_log_path, sizeof g_log_path, "%s", inherited);
+    if (fresh) old_scheme_logs(dir);
+    SYSTEMTIME lt;
+    GetLocalTime(&lt);
     HANDLE file = INVALID_HANDLE_VALUE;
-    if (used >= 0 && (size_t)used < sizeof g_log_path)
-        file = CreateFileA(g_log_path, GENERIC_READ | FILE_APPEND_DATA | FILE_READ_ATTRIBUTES,
-                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
-                           fresh ? CREATE_NEW : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    // (this run's name: its start, readable; another launch in the same second gets -2, -3...)
+    for (int k = 1; k <= (fresh ? 9 : 1) && file == INVALID_HANDLE_VALUE; k++) {
+        char sfx[8] = "";
+        if (k > 1) snprintf(sfx, sizeof sfx, "-%d", k);
+        int used = fresh ? snprintf(g_log_path, sizeof g_log_path, "%sPokeL-ARecomp-%04u-%02u-%02u_%02u-%02u-%02u%s.log", dir,
+                                    lt.wYear, lt.wMonth, lt.wDay, lt.wHour, lt.wMinute, lt.wSecond, sfx)
+                         : snprintf(g_log_path, sizeof g_log_path, "%s", inherited);
+        if (used >= 0 && (size_t)used < sizeof g_log_path)
+            file = CreateFileA(g_log_path, GENERIC_READ | FILE_APPEND_DATA | FILE_READ_ATTRIBUTES,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                               fresh ? CREATE_NEW : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    }
     if (file == INVALID_HANDLE_VALUE || !log_live_lock(file, false)) {
         if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
         g_log_path[0] = 0; ReleaseMutex(g_log_mutex); return;
@@ -538,7 +564,7 @@ static void log_to_file_without_console(void) {
         keep_legacy_log(dir);
         char next[MAX_PATH];
         // A shorter name than the session path, which was already checked above.
-        snprintf(next, sizeof next, "%slasrecomp-current-%016llx-%lu.tmp", dir, stamp, (unsigned long)GetCurrentProcessId());
+        snprintf(next, sizeof next, "%sPokeL-ARecomp-current-%016llx-%lu.tmp", dir, stamp, (unsigned long)GetCurrentProcessId());
         bool staged = CreateHardLinkA(next, g_log_path, NULL) != 0;
         if (!staged) {
             // Keep the session header in the placeholder too; the full copy at exit preserves it.
@@ -1352,8 +1378,8 @@ void plat_terminate(void) {  // (exit()'s last handler, runtime/nvn/vulkan/devic
     TerminateProcess(GetCurrentProcess(), 0);
 }
 
-// main.c moved stderr to logs/play.log (Pokémon Z-A): the crash dialog names that file and it becomes lasrecomp.log at
-// the end. The session file (lasrecomp-backup-*.log) keeps only the lines before the move - players attached it from
+// main.c moved stderr to logs/play.log (Pokémon Z-A): the crash dialog names that file and it becomes PokeL-ARecomp.log at
+// the end. The session file (PokeL-ARecomp-<date>.log) keeps only the lines before the move - players attached it from
 // the dialog and sent 231 null bytes (#15, #39)
 void rt_log_moved(const char *path) {
     char full[MAX_PATH];

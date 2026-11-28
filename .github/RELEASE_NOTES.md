@@ -1,45 +1,39 @@
-### Highlights of Version v0.27.1
+### Highlights of Version v0.27.2 (fix release)
 
-Up to ~35% more frame rate on CPU-limited PCs, faster rendering on dedicated graphics cards, code cheats fixed, Discord status, a live log for the game code build and a louder volume range.
+Louder sound by default, CPUs with only AVX1 confirmed, update notices on the start screen, clearer log names, and a set of small fixes that make problems easier to report and solve. No game code rebuild.
 
 > [!NOTE]
-> **No full rebuild needed.** If you already built the game code with v0.27.0, the start screen only recompiles about 10 files (a few minutes), the ones that are now optimised. If you use code cheats, they are built in again once.
+> **No rebuild needed.** The game code from v0.27.1 is kept as it is. The shaders may be prepared again once on the first start.
 >
-> 🇧🇷 **Não precisa recompilar tudo.** Se você já compilou o jogo na v0.27.0, a tela inicial recompila só uns 10 arquivos (alguns minutos), os que agora são otimizados. Quem usa cheats de código tem o jogo recompilado uma vez com eles.
+> 🇧🇷 **Não precisa recompilar.** O código do jogo da v0.27.1 continua igual. Os shaders podem ser preparados de novo uma vez na primeira abertura.
 
 > [!CAUTION]
 > ### 🔊 Known issues in this version
-> 1. **Quiet sound** ([#17](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/17)): the game's mix still comes out ~20-30 dB quieter than it should, and the title screen sounds hissy. We found that the music itself decodes correctly: the volume is lost inside the game's own sound engine, and we're tracking it down. Meanwhile **F1 > Audio > Volume** now goes up to **800%**, with a limiter so loud moments don't distort.
-> 2. **Grey boxes on big titles** ([#26](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/26)): grey rectangles still show around *Strong / Agile Style* and area titles.
+> 1. **Quiet sound** ([#17](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/17)): the volume is lost inside the game's own sound engine and we're still tracking it down. This version starts the volume at **300%** (with a limiter) so it sounds closer to normal.
+> 2. **Grey boxes on big titles** ([#26](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/26)).
 >
-> 🇧🇷 **Problemas conhecidos nesta versão**
-> 1. **Som baixo** ([#17](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/17)): a mistura do jogo ainda sai 20 a 30 dB mais baixa do que deveria, e a tela de título tem chiado. Descobrimos que a música é decodificada certinha: o volume se perde dentro do próprio motor de som do jogo, e estamos atrás disso. Enquanto isso, **F1 > Áudio > Volume** agora vai até **800%**, com um limitador para os momentos altos não distorcerem.
-> 2. **Caixas cinza nos títulos grandes** ([#26](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/26)): os retângulos cinza ainda aparecem em *Estilo Forte / Ágil* e nos nomes de áreas.
-
-#### ⚡ Performance
-- **Up to ~35% more fps where the CPU is the limit** ([#10](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/10)): the game's hottest functions are among its largest, and those were compiled without optimisation to keep the build short. The ten that run every frame (together ~15% of the game's CPU time) are now optimised. On the test PC (Xeon E5-2650 v4 + Arc B580) the field went from 38-41 fps to 52.8 fps on average, and the lowest point from 31 to 50 fps.
-- **Faster rendering on dedicated graphics cards** ([#31](https://github.com/fabioschmidt01/PokeL-ARecomp/pull/31), [#42](https://github.com/fabioschmidt01/PokeL-ARecomp/pull/42), by [@yande111](https://github.com/yande111)): effects that read the game's memory now read a copy kept on the graphics card instead of crossing PCIe on every pixel, and the buffer the game animates its characters into was made big enough for Arceus. On an RTX 5080 the drops while turning the camera went from 44-49 fps to a locked 60. `LARECOMP_VK_GMEM_FAST_GFX=0` turns the first off.
-
-#### 🎮 Cheats — 🧪 Experimental
-- **Code cheats build again** ([#36](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/36), [#33](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/33), [#44](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/44)): in v0.27.0 turning on any cheat that changes the game code (60 FPS, catch rate...) made the build fail. Fixed.
-- **Master codes no longer crash in battle:** a master code's own routine (written past the end of the game's code) was left out while the jump into it was kept, so the game crashed the first time it ran (sending out a Pokémon with *Inf Health*).
-
-#### 🎨 Graphics
-- **Stripes at fractional resolutions** ([#30](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/30)): the lines and texture seams at scales such as 0.74x (Steam Deck, 16:10) or 1.5x are gone.
-
-#### 💬 Discord
-- **Discord status:** with Discord open, your profile shows **Playing PokeL-ARecomp**, the frame rate and the play time. Turn it off in **F1 > Game > Discord status**. Nothing personal is sent.
-
-#### 🖥️ Start screen
-- **Live build log:** while the game code compiles, a clock shows how long it has been running, and **Show log** opens a panel with what it is doing (the generator's progress, each file compiled, the slow ones with their time).
+> 🇧🇷 **Problemas conhecidos:** som baixo (#17: esta versão já começa com o volume em **300%**, com limitador) e caixas cinza nos títulos grandes (#26).
 
 #### 🔊 Audio
-- **Fewer crackles:** the sound stays further ahead of the sound card (64 ms instead of ~20 ms), so a busy moment no longer leaves a gap. `LARECOMP_AUDOUT_QUEUE_MS` changes it; the log notes when the sound ran dry.
-- **Volume up to 800%** with a peak limiter (see the known issues above).
+- **Volume starts at 300%** with the limiter, since the game's mix comes out quiet ([#17](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/17)). If you never changed the volume it moves to 300% once; if you picked another value, it stays.
 
-#### 🛠️ Other
-- The exe's file details show the right version and name ("Pokémon" was garbled).
-- The ARM64 / Android build lives in its own fork now: [olivergrosche/PokeL-ARecomp-ARM64](https://github.com/olivergrosche/PokeL-ARecomp-ARM64) (unofficial, report issues there).
+#### 💻 Older hardware
+- **CPUs with only AVX1** (Xeon v2 / X79, Sandy / Ivy Bridge) ([#16](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/16)): the start screen already builds the game code in a compatibility mode (x86-64-v2) on CPUs without AVX2, automatically. We tested that build end to end; feedback from a real X79 machine is welcome.
+- **Vulkan 1.2** graphics drivers are supported (1.3 recommended): the requirements and error messages no longer ask for 1.3.
+
+#### 🖥️ Start screen
+- **New version notice:** when a newer release is out, the bottom bar says so, with a link to its page.
+- **Old graphics driver / little RAM:** the Play page warns when the graphics driver only offers Vulkan 1.2 (an old driver is the most common cause of crashes, [#43](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/43)) and when the PC has 8 GB of RAM or less.
+- **Build log:** **Copy log** and **Logs folder** buttons, and an estimate of the time left. The log no longer overlaps the PLAY button.
+- **Save logs to...** (About page): copies the logs, the settings and the newest crash report into a folder you pick, to attach to a bug report.
+- **About page:** the "Project page" and "Report a problem" buttons opened the wrong repository; fixed.
+- **Discord status** moved to **F1 > Game**.
+
+#### 🐞 Logs and bug reports
+- **Log names:** `logs/PokeL-ARecomp.log` is the latest run, and `PokeL-ARecomp-<date>_<time>.log` the five before it (they were `lasrecomp.log` and `lasrecomp-backup-<code>.log`; the old ones are removed once).
+- **Linux:** started from a terminal, the game now also writes its log file (it only printed to the terminal, so there was no file to send, [#37](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/37)). `LARECOMP_LOG_TERMINAL=1` keeps the old behaviour.
+- **Mods and cheats in reports:** the log has one line with the mods on and off, and the crash report's `system.txt` includes the mods, the cheats and the Vulkan features in use.
+- **New bug report form** on GitHub, and an **FAQ** in the README (quiet sound, the dark band from translation mods, Discord, logs, drivers).
 
 #### 🙏 Thanks
-To [@yande111](https://github.com/yande111) for the GPU performance work (#31, #42), to [@olivergrosche](https://github.com/olivergrosche) for the ARM64 fork, and to everyone who sent logs, screenshots and test results.
+To everyone who sent logs, screenshots and test results.
