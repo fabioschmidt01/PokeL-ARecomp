@@ -2726,11 +2726,16 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
                "if (g >= gmap[i].x && o < gmap[i].y) return gmap[i].z + (o >> 2); } return 0xFFFFFFFFu; }\n", GMAP_MAX);
     }
     if (xfb) sp(&s, "layout(std140, set = 0, binding = 18) uniform RScale { vec4 rscale[70]; };\n");
-    if (c->uses_rscale && stage != STAGE_VERTEX) {
+    // The alpha test (NVN colour state; Vulkan has none): colour 0's alpha against rscale[65].y, the draw's reference,
+    // with the compare as specialisation constant 31 (exec.c pipe_ci_fill: 0 in every pipeline that doesn't test, where the
+    // discard is specialised away and early depth stays). Float colour target 0 with its alpha written only (exec.c's key).
+    bool atest = stage == STAGE_FRAGMENT && !dbg && (c->omap_target & 0x8) && (!key || key->rt_kind[0] == 0);
+    if ((c->uses_rscale || atest) && stage != STAGE_VERTEX) {
         sp(&s, "layout(std140, set = %d, binding = 18) uniform RScale { vec4 rscale[%d]; };\n", set,
-           key && key->flip_x ? 66 : 65);  // ([65]: mirror mode's render target width)
+           (key && key->flip_x) || atest ? 66 : 65);  // ([65]: mirror mode's render target width, the alpha reference)
         info->uses_rscale = true;
     }
+    if (atest) sp(&s, "layout(constant_id = 31) const uint ALPHA_FUNC = 0u;\n");
     bool tint = stage == STAGE_FRAGMENT && !dbg && (c->omap_target & 0x7) == 0x7 && (!key || key->rt_kind[0] == 0);
     if (tint) {
         sp(&s, "layout(std140, set = %d, binding = 19) uniform Tint { vec4 ltint[4]; };\n", set);
@@ -2852,6 +2857,11 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
             sp(&s, "  if (ltint[0].w > 0.0f) { vec3 g = c0.rgb; float l = dot(g, vec3(0.299f, 0.587f, 0.114f));\n"
                    "    c0.rgb = mix(g, ltint[0].rgb * pow(l, ltint[1].w) + ltint[1].rgb * l, ltint[0].w); }\n");
         if (tint) emit_recolour(&s, "c0", "vec3", "vec4");
+        if (atest)  // (NVN's compares, 1..7: NEVER, LESS, EQUAL, LEQUAL, GREATER, NOTEQUAL, GEQUAL)
+            sp(&s, "  if (ALPHA_FUNC != 0u) { float at_a = c0[3], at_r = rscale[65].y;\n"
+                   "    bool at_p = ALPHA_FUNC == 2u ? at_a < at_r : ALPHA_FUNC == 3u ? at_a == at_r : ALPHA_FUNC == 4u ? at_a <= at_r :\n"
+                   "                ALPHA_FUNC == 5u ? at_a > at_r : ALPHA_FUNC == 6u ? at_a != at_r : ALPHA_FUNC == 7u ? at_a >= at_r : false;\n"
+                   "    if (!at_p) discard; }\n");
         if (c->omap_depth) {
             if (c->reg_used[r + 1]) sp(&s, "  gl_FragDepth = as_f(r%d);\n", r + 1);
             else sp(&s, "  gl_FragDepth = gl_FragCoord.z;\n");
