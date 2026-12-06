@@ -1,39 +1,34 @@
-### Highlights of Version v0.27.2 (fix release)
+### Highlights of Version v0.27.3
 
-Louder sound by default, CPUs with only AVX1 confirmed, update notices on the start screen, clearer log names, and a set of small fixes that make problems easier to report and solve. No game code rebuild.
+**RecompLauncher support**, no more **boxes over the area names and Style titles**, a Linux AMD crash lead, and better recovery when the game code build goes wrong. No game code rebuild.
 
 > [!NOTE]
-> **No rebuild needed.** The game code from v0.27.1 is kept as it is. The shaders may be prepared again once on the first start.
+> **No rebuild needed.** The game code from v0.27.1 / v0.27.2 is kept as it is. The shaders are prepared again once on the first start (the shader translation changed).
 >
-> 🇧🇷 **Não precisa recompilar.** O código do jogo da v0.27.1 continua igual. Os shaders podem ser preparados de novo uma vez na primeira abertura.
+> 🇧🇷 **Não precisa recompilar.** O código do jogo da v0.27.1 / v0.27.2 continua igual. Os shaders são preparados de novo uma vez na primeira abertura.
 
-> [!CAUTION]
-> ### 🔊 Known issues in this version
-> 1. **Quiet sound** ([#17](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/17)): the volume is lost inside the game's own sound engine and we're still tracking it down. This version starts the volume at **300%** (with a limiter) so it sounds closer to normal.
-> 2. **Grey boxes on big titles** ([#26](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/26)).
->
-> 🇧🇷 **Problemas conhecidos:** som baixo (#17: esta versão já começa com o volume em **300%**, com limitador) e caixas cinza nos títulos grandes (#26).
+#### 🎨 Graphics
+- **Area names and Strong / Agile Style text** now reveal with their brush wipe instead of showing as solid grey / white boxes ([#26](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/26), [#54](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/54)). The game draws them with the Switch GPU's *alpha test*, which our Vulkan renderer didn't apply. Fixed by [@witcliff-byte](https://github.com/witcliff-byte) in [#52](https://github.com/fabioschmidt01/PokeL-ARecomp/pull/52) — thank you!
+- **Linux with AMD (RADV):** *robust buffer access 2* is now on by default, and it's found under both of its names (`VK_KHR_robustness2` / `VK_EXT_robustness2`): with Mesa 26.3 it never turned on, even when asked ([#37](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/37), [#39](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/39)). The log now says why it's off when it is. It stays off with AMD's own Windows driver, where it caused crashes.
+- **Draw distance with mods:** if a mod replaces `field_common_config.bin` with a different layout, the draw distance option no longer writes into it (it could scramble other field settings). The log says when it leaves a mod's file alone.
 
-#### 🔊 Audio
-- **Volume starts at 300%** with the limiter, since the game's mix comes out quiet ([#17](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/17)). If you never changed the volume it moves to 300% once; if you picked another value, it stays.
+#### 🚀 RecompLauncher
+- PokeL-ARecomp can be installed, set up and started from **[RecompLauncher](https://recomplauncher.com/game/pokel-arecomp)**: it asks for your game, update and keys once, reads and compiles the game for you, and shows the main settings (window, resolution, frame rate, upscaling, anti-aliasing, volume...) on the game's page.
+- Fixed: with an older `extracted` folder next to the program, the game could load that copy of the game code instead of the right one and close with "built for another version".
 
-#### 💻 Older hardware
-- **CPUs with only AVX1** (Xeon v2 / X79, Sandy / Ivy Bridge) ([#16](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/16)): the start screen already builds the game code in a compatibility mode (x86-64-v2) on CPUs without AVX2, automatically. We tested that build end to end; feedback from a real X79 machine is welcome.
-- **Vulkan 1.2** graphics drivers are supported (1.3 recommended): the requirements and error messages no longer ask for 1.3.
+#### 🛠️ Game code build (start screen)
+- **A damaged game code file** (Windows error 193: a compile cut short, a full disk, an antivirus) is now detected: the game says so and compiles it again on the next start, instead of stopping the same way every time ([#56](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/56)).
+- **Generator that stops at once** ([#45](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/45)): it's run again once, alone, before the build gives up, and the log now shows Windows' real exit code and what it means (out of memory, a missing DLL, access violation...) instead of just "255".
 
-#### 🖥️ Start screen
-- **New version notice:** when a newer release is out, the bottom bar says so, with a link to its page.
-- **Old graphics driver / little RAM:** the Play page warns when the graphics driver only offers Vulkan 1.2 (an old driver is the most common cause of crashes, [#43](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/43)) and when the PC has 8 GB of RAM or less.
-- **Build log:** **Copy log** and **Logs folder** buttons, and an estimate of the time left. The log no longer overlaps the PLAY button.
-- **Save logs to...** (About page): copies the logs, the settings and the newest crash report into a folder you pick, to attach to a bug report.
-- **About page:** the "Project page" and "Report a problem" buttons opened the wrong repository; fixed.
-- **Discord status** moved to **F1 > Game**.
+#### 🎮 Cheats
+- Cheats that change the same game code as the built-in **60 fps** (for example a "60fps" cheat) can't work together with it: they're now turned off, marked **(incompatible)** in the Cheats tab, and pointed to **F1 > Video > Frame rate** instead.
 
 #### 🐞 Logs and bug reports
-- **Log names:** `logs/PokeL-ARecomp.log` is the latest run, and `PokeL-ARecomp-<date>_<time>.log` the five before it (they were `lasrecomp.log` and `lasrecomp-backup-<code>.log`; the old ones are removed once).
-- **Linux:** started from a terminal, the game now also writes its log file (it only printed to the terminal, so there was no file to send, [#37](https://github.com/fabioschmidt01/PokeL-ARecomp/issues/37)). `LARECOMP_LOG_TERMINAL=1` keeps the old behaviour.
-- **Mods and cheats in reports:** the log has one line with the mods on and off, and the crash report's `system.txt` includes the mods, the cheats and the Vulkan features in use.
-- **New bug report form** on GitHub, and an **FAQ** in the README (quiet sound, the dark band from translation mods, Discord, logs, drivers).
+- **Full logs on Windows:** the session log (`logs/PokeL-ARecomp.log`) had only its first 3 lines, with the rest in `play.log`; it now holds the whole run.
+- The bug report form asks for `play.log`, and issues waiting for information are no longer reminded once the reporter has answered.
+- Fewer false errors in the log (the Z-A button icon tool is no longer run).
 
 #### 🙏 Thanks
-To everyone who sent logs, screenshots and test results.
+To [@witcliff-byte](https://github.com/witcliff-byte) for the alpha test fix, and to everyone who sent logs, screenshots and test results.
+
+🇧🇷 **Resumo:** suporte ao RecompLauncher; os nomes das áreas e os textos de Estilo aparecem sem as caixas (#26, obrigado @witcliff-byte); no Linux com AMD a *robust buffer access 2* agora liga de verdade (#37); a distância de desenho não mexe mais em arquivos de mods com outro formato; código do jogo danificado é recompilado sozinho (#56); o gerador tenta de novo e o log mostra o erro real (#45); cheats de 60 fps incompatíveis são bloqueados; logs completos no Windows. Não precisa recompilar o jogo.

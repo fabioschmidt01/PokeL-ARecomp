@@ -14,6 +14,7 @@
 #include <dirent.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,7 @@
 typedef struct {
     char name[96];
     bool master, code, on, bad;  // bad: an opcode the VM doesn't run (logged, the cheat is skipped)
+    bool incompat;  // writes an instruction the generator patches itself, or a 60 fps cheat: never on (k_gen_patched)
     uint32_t ops[MAX_OPS];
     int nops;
 } Cheat;
@@ -50,6 +52,7 @@ const char *pla_cheats_name(int i) { return i >= 0 && i < g_n ? g_cheats[i].name
 bool pla_cheats_is_code(int i) { return i >= 0 && i < g_n && g_cheats[i].code; }
 bool pla_cheats_is_master(int i) { return i >= 0 && i < g_n && g_cheats[i].master; }
 bool pla_cheats_is_bad(int i) { return i >= 0 && i < g_n && g_cheats[i].bad; }
+bool pla_cheats_is_incompatible(int i) { return i >= 0 && i < g_n && g_cheats[i].incompat; }
 bool pla_cheats_on(int i) { return i >= 0 && i < g_n && g_cheats[i].on; }
 
 static bool cheats_off(void) { const char *e = getenv("LARECOMP_CHEATS"); return e && !atoi(e); }
@@ -93,13 +96,37 @@ static bool is_code_write(const uint32_t *o) {  // opcode 0 into the main module
     return g_code_end && addr < g_code_end;
 }
 
+// Instructions the generator itself replaces for 1.1.1 (tools/pla_patches.py pla_patches: 60 fps pacing, the frame
+// clock, dynamic resolution's budget, crash guards, the ultrawide projection), as offsets in main. Those patches check
+// the original instruction is there, so a cheat that rewrote one of them stopped the whole build ("AssertionError:
+// 0x1400000b" in _pla_60fps: a "60 FPS" cheat's branch - issue #47, after #44). A cheat writing one of them is
+// incompatible (cheat_classify): it can't be turned on, whatever enabled.txt says, and the Cheats tab says why - the
+// built-in patch already does that job (60 fps is F1 > Video's own setting). Keep in step with pla_patches.
+static const uint32_t k_gen_patched[] = {0x2aa2780, 0x277bde0, 0x2783050, 0x0cc3658, 0x2a8d734, 0x2a8d750, 0x2a8d754,
+                                         0x2994e2c};
+static bool gen_patched(uint64_t addr, int width) {
+    for (size_t i = 0; i < sizeof k_gen_patched / sizeof *k_gen_patched; i++)
+        if (addr < (uint64_t)k_gen_patched[i] + 4 && addr + (uint64_t)width > k_gen_patched[i]) return true;
+    return false;
+}
+
 static void cheat_classify(Cheat *c) {
     for (int i = 0; i < c->nops;) {
         int n = op_len(&c->ops[i], c->nops - i);
         if (!n || i + n > c->nops) { c->bad = true; return; }
-        if (is_code_write(&c->ops[i])) c->code = true;
+        if (is_code_write(&c->ops[i])) {
+            c->code = true;
+            uint64_t addr = ((uint64_t)(c->ops[i] & 0xFF) << 32) | c->ops[i + 1];
+            if (gen_patched(addr, (c->ops[i] >> 24) & 0xF)) c->incompat = true;
+        }
         i += n;
     }
+    // (60 fps cheats by name too: one for another game version may write elsewhere and still fight the built-in pacing)
+    char low[96];
+    size_t k = 0;
+    for (; c->name[k] && k + 1 < sizeof low; k++) low[k] = (char)tolower((unsigned char)c->name[k]);
+    low[k] = 0;
+    if (strstr(low, "60fps") || strstr(low, "60 fps") || strstr(low, "60-fps")) c->incompat = true;
 }
 
 static void parse_file(const char *path) {
@@ -177,6 +204,11 @@ void pla_cheats_load(void) {
     scan(CHEATS_DIR, 0);
     for (int i = 0; i < g_n; i++) cheat_classify(&g_cheats[i]);
     enabled_load();
+    for (int i = 0; i < g_n; i++)
+        if (g_cheats[i].incompat && g_cheats[i].on) {  // (switched on in an older version, or enabled.txt edited by hand)
+            g_cheats[i].on = false;
+            LOG("[cheats] \"%s\": incompatible with PokeL-ARecomp's own 60 fps / patches - kept off\n", g_cheats[i].name);
+        }
     int code = 0, bad = 0;
     for (int i = 0; i < g_n; i++) code += g_cheats[i].code, bad += g_cheats[i].bad;
     if (g_n) LOG("[cheats] %d cheat(s) in " CHEATS_DIR "/ (%d change the game code, %d not supported)\n", g_n, code, bad);
@@ -185,7 +217,7 @@ void pla_cheats_load(void) {
 // A master code (the code cave the other code cheats branch to or set flags in) is on while any code cheat is: the
 // runtime ones don't need it, and turning one of those on must not ask for a rebuild
 void pla_cheats_set(int i, bool on) {
-    if (i < 0 || i >= g_n) return;
+    if (i < 0 || i >= g_n || (on && g_cheats[i].incompat)) return;
     g_cheats[i].on = on;
     bool any = false;
     for (int k = 0; k < g_n; k++) if (!g_cheats[k].master && g_cheats[k].on && g_cheats[k].code) any = true;
@@ -216,6 +248,7 @@ bool pla_cheats_code_active(void) { char s[32]; pla_cheats_id_suffix(s, sizeof s
 // The enabled code cheats' writes into a module image of `size` bytes (offsets from its start)
 static int apply_code_writes(uint8_t *img, uint64_t size) {
     int n = 0;
+    static bool told;  // (logged once: this runs for the build and again at boot)
     for (int i = 0; i < g_n; i++) {
         const Cheat *c = &g_cheats[i];
         if (!c->on || !c->code || c->bad) continue;
@@ -226,12 +259,16 @@ static int apply_code_writes(uint8_t *img, uint64_t size) {
                 int width = (o[0] >> 24) & 0xF;
                 uint64_t addr = ((uint64_t)(o[0] & 0xFF) << 32) | o[1];
                 uint64_t v = width == 8 ? ((uint64_t)o[2] << 32 | o[3]) : o[2];
-                if ((width == 1 || width == 2 || width == 4 || width == 8) && addr + (uint64_t)width <= size)
+                if (gen_patched(addr, width)) {
+                    if (!told) LOG("[cheats] \"%s\": its write at main+0x%llx left out - PokeL-ARecomp already patches that "
+                                   "instruction itself (60 fps: F1 > Video)\n", c->name, (unsigned long long)addr);
+                } else if ((width == 1 || width == 2 || width == 4 || width == 8) && addr + (uint64_t)width <= size)
                     memcpy(img + addr, &v, (size_t)width), n++;
             }
             k += len ? len : 1;
         }
     }
+    told = true;
     return n;
 }
 

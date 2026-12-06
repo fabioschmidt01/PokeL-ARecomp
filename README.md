@@ -12,7 +12,7 @@
 [![Latest release](https://img.shields.io/github/v/release/fabioschmidt01/PokeL-ARecomp?label=latest)](https://github.com/fabioschmidt01/PokeL-ARecomp/releases/latest) ·
 [Download](https://github.com/fabioschmidt01/PokeL-ARecomp/releases/latest)
 
-<a href="https://recomplauncher.com/game/pokel-arecomp"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="56"></a>
+<a href="https://recomplauncher.com/game/pokel-arecomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 </div>
 
@@ -182,6 +182,7 @@ This project stands on the shoulders of giants. We express our deepest gratitude
 - **fabioschmidt01 & Antigravity**: Architecture, Intel Xeon multi-threading, Intel Arc B580 tuning, Intel XeSS integration, HUD decoupling, and the Pokémon Legends: Arceus & Violet ports.
 - **[didslima](https://github.com/didslima)**: Ultrawide (21:9 / 32:9) support ([#6](https://github.com/fabioschmidt01/PokeL-ARecomp/pull/6)): the Hor+ / Vert+ camera fix in the game's own projection builder, the HUD kept in its 16:9 layout, the automated projection tests, and validation on a real 32:9 monitor.
 - **[yande111](https://github.com/yande111)**: GPU performance on dedicated graphics cards ([#31](https://github.com/fabioschmidt01/PokeL-ARecomp/pull/31), [#42](https://github.com/fabioschmidt01/PokeL-ARecomp/pull/42)): draws reading the game's memory through a device-local copy instead of across PCIe, and a transform feedback mirror sized for the game's skinning arena, with per-draw GPU timings and validation-layer checks.
+- **[witcliff-byte](https://github.com/witcliff-byte)**: The NVN alpha test on Vulkan ([#52](https://github.com/fabioschmidt01/PokeL-ARecomp/pull/52)): the area names and the Strong / Agile Style text reveal with their brush wipe instead of showing as solid boxes (#26).
 - **[Thealexbarney](https://github.com/Thealexbarney)**: Creator of [LibHac](https://github.com/Thealexbarney/LibHac), used by the start screen to read `.nsp` / `.xci` dumps and merge the update (BKTR).
 - **[Ryujinx Project](https://github.com/Ryujinx/Ryujinx)**: Exceptional behavioral reference and documentation for Nintendo Switch OS kernel and Maxwell NVN graphics behavior.
 - **Open-source libraries**: SDL3, FFmpeg, Dear ImGui, Vulkan Memory Allocator, Shaderc, XeGTAO, AMD FidelityFX, Intel XeSS.

@@ -12,7 +12,7 @@
 [![Última versão](https://img.shields.io/github/v/release/fabioschmidt01/PokeL-ARecomp?label=latest)](https://github.com/fabioschmidt01/PokeL-ARecomp/releases/latest) ·
 [Download](https://github.com/fabioschmidt01/PokeL-ARecomp/releases/latest)
 
-<a href="https://recomplauncher.com/game/pokel-arecomp"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="56"></a>
+<a href="https://recomplauncher.com/game/pokel-arecomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 </div>
 
@@ -184,6 +184,7 @@ Este projeto foi construído graças ao trabalho pioneiro da comunidade de códi
 - **fabioschmidt01 & Antigravity**: Arquitetura, multi-threading para Intel Xeon, otimizações para Intel Arc B580, integração do Intel XeSS, desacoplamento de HUD, extrator standalone e os ports de Pokémon Legends: Arceus e Violet.
 - **[didslima](https://github.com/didslima)**: Suporte a ultrawide (21:9 / 32:9) ([#6](https://github.com/fabioschmidt01/PokeL-ARecomp/pull/6)): a correção da câmera Hor+ / Vert+ direto no montador de projeção do jogo, o HUD mantido no layout 16:9, os testes automáticos da projeção e a validação num monitor 32:9 real.
 - **[yande111](https://github.com/yande111)**: Desempenho da GPU em placas de vídeo dedicadas ([#31](https://github.com/fabioschmidt01/PokeL-ARecomp/pull/31), [#42](https://github.com/fabioschmidt01/PokeL-ARecomp/pull/42)): os desenhos leem a memória do jogo por uma cópia na memória da GPU em vez de atravessar a PCIe, e o espelho de transform feedback dimensionado para a área de animação dos modelos do jogo, com medições por desenho na GPU e checagem com a camada de validação.
+- **[witcliff-byte](https://github.com/witcliff-byte)**: O alpha test do NVN no Vulkan ([#52](https://github.com/fabioschmidt01/PokeL-ARecomp/pull/52)): os nomes das áreas e os textos de Estilo Forte / Ágil aparecem com o efeito de pincel em vez de caixas sólidas (#26).
 - **[Thealexbarney](https://github.com/Thealexbarney)**: Criador da biblioteca [LibHac](https://github.com/Thealexbarney/LibHac), usada pela tela inicial para ler os dumps `.nsp` / `.xci` e aplicar o update (BKTR).
 - **[Projeto Ryujinx](https://github.com/Ryujinx/Ryujinx)**: Referência de excelência comportamental das chamadas de sistema e comandos gráficos do Nintendo Switch.
 - **Bibliotecas**: SDL3, FFmpeg, Dear ImGui, Vulkan Memory Allocator, Shaderc, XeGTAO, AMD FidelityFX, Intel XeSS.

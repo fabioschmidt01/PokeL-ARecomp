@@ -15,6 +15,7 @@ const char *pla_cheats_name(int i);
 bool pla_cheats_is_code(int i);
 bool pla_cheats_is_master(int i);
 bool pla_cheats_is_bad(int i);
+bool pla_cheats_is_incompatible(int i);
 bool pla_cheats_on(int i);
 void pla_cheats_set(int i, bool on);
 void pla_cheats_load(void);
@@ -84,6 +85,17 @@ extern "C" void pla_cheats_draw(float scale) {
             if (bad) {
                 opt_button(label, UI_TR("This cheat uses instructions PokeL-ARecomp's cheat engine doesn't run yet.",
                                         "Este cheat usa instruções que o motor de cheats do PokeL-ARecomp ainda não roda."));
+                continue;
+            }
+            if (pla_cheats_is_incompatible(i)) {  // (runtime/pla_cheats.c k_gen_patched: it can't be turned on)
+                char inc[160];
+                snprintf(inc, sizeof inc, "%s  (%s)##c%d", pla_cheats_name(i), UI_TR("incompatible", "incompatível"), i);
+                opt_button(inc, UI_TR("Incompatible with PokeL-ARecomp: it changes code the port already changes itself and "
+                                      "stops the game from compiling. For 60 fps, use F1 > Video > Frame rate instead: "
+                                      "it does the same, built in.",
+                                      "Incompatível com o PokeL-ARecomp: ele muda um código que o próprio porte já muda e "
+                                      "impede o jogo de compilar. Para 60 fps, use F1 > Vídeo > Taxa de quadros: faz o "
+                                      "mesmo, embutido."));
                 continue;
             }
             const char *desc = pass == 0

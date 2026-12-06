@@ -297,7 +297,16 @@ int main(int argc, char **argv) {
     bool skip_launcher = no_launcher || getenv("LARECOMP_INPUT");  // tests boot straight in
     if (getenv("LARECOMP_FORCE_LAUNCHER")) skip_launcher = false;  // (test: the start screen, then the scripted input)
     static char arg_root[1024];
+    // --prepare (RecompLauncher's setup step, recomplauncher.json): the player's packages read and the game code built
+    // with no window - progress lines on stdout, the reason last on failure, exit 0 when the game is ready to play
+    bool prepare = false;
+    const char *prep_game = NULL, *prep_update = NULL, *prep_keys = NULL, *prep_tkeys = NULL;
     for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--prepare")) { prepare = true; continue; }
+        if (!strncmp(argv[i], "--game=", 7)) { prep_game = argv[i] + 7; continue; }
+        if (!strncmp(argv[i], "--update=", 9)) { prep_update = argv[i] + 9; continue; }
+        if (!strncmp(argv[i], "--keys=", 7)) { prep_keys = argv[i] + 7; continue; }
+        if (!strncmp(argv[i], "--title-keys=", 13)) { prep_tkeys = argv[i] + 13; continue; }
         if (!strcmp(argv[i], "--play")) skip_launcher = true;
         else if (argv[i][0] != '-' && !realpath(argv[i], arg_root)) root = argv[i];  // (relative to where we started)
         else if (argv[i][0] != '-') root = arg_root;
@@ -319,8 +328,8 @@ int main(int argc, char **argv) {
             // (the start screen is ZA Recomp's own since v0.1.9: shown on every start, set up or not - Play,
             // Mods, Saves; --play still goes straight into the game)
 #ifdef _WIN32
-            extern int rt_stderr_is_console(void);
-            if (rt_stderr_is_console()) {
+            extern int rt_stderr_is_console(void), rt_session_log_active(void);
+            if (rt_stderr_is_console() && !rt_session_log_active()) {  // (the session log, when open, keeps it all)
                 SDL_CreateDirectory("logs");
                 remove("logs/play-anterior.log");
                 rename("logs/play.log", "logs/play-anterior.log");
@@ -339,6 +348,11 @@ int main(int argc, char **argv) {
         }
     }
     log_system();
+    if (prepare) {
+        extern int launcher_prepare(const char *root, const char *game, const char *update, const char *keys,
+                                    const char *title_keys);
+        exit(launcher_prepare(root, prep_game, prep_update, prep_keys, prep_tkeys));
+    }
     for (bool title = !skip_launcher;;) {
         if (title && no_launcher) {
             fprintf(stderr, "[main] LARECOMP_NO_LAUNCHER is set: not showing the start screen - exiting\n");

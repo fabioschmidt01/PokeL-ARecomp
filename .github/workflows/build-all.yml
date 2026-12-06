@@ -166,7 +166,11 @@ jobs:
       - name: Checkout Release Notes
         uses: actions/checkout@v4
         with:
-          sparse-checkout: .github/RELEASE_NOTES.md
+          # (and recomplauncher.json: also attached to the release on its own, besides the copies inside the zip and
+          # the AppImage that RecompLauncher reads)
+          sparse-checkout: |
+            .github/RELEASE_NOTES.md
+            recomplauncher.json
           sparse-checkout-cone-mode: false
 
       - name: Download Windows Artifact
@@ -208,6 +212,7 @@ jobs:
           files: |
             dist-release/*.zip
             dist-release/*.AppImage
+            recomplauncher.json
           name: "PokeL-ARecomp ${{ github.ref_name }}"
           draft: false
           prerelease: false

@@ -90,6 +90,7 @@ mkdir -p "$D/docs" && cp docs/XBOX-ATTACK-LAYOUT.md "$D/docs/"
 [ -d textures/prompts ] && mkdir -p "$D/textures" && cp -R textures/prompts "$D/textures/"
 cp tools/za/za-default.ini "$D/za-default.ini"  # (not larecomp.ini: the data folder holds the player's own)
 cp tools/linux/AppRun "$APPDIR/" && chmod +x "$APPDIR/AppRun"
+cp recomplauncher.json "$APPDIR/"  # (RecompLauncher reads /recomplauncher.json from the AppImage itself)
 cat > "$APPDIR/pokelrecomp.desktop" <<EOF
 [Desktop Entry]
 Type=Application

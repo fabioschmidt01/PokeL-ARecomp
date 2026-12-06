@@ -104,7 +104,7 @@ static const char *build_version(const uint8_t id[8]) {
 static bool build_is_za(const uint8_t id[8]) { return build_version(id) && memcmp(id, BUILD_ID, 8); }
 // The release tag this build is (also names the release files; Makefile / tools/bundle_macos.sh / make_dmg.sh read
 // it): PokeL-ARecomp's v<major>.<minor>.<patch>.
-#define LARECOMP_VERSION "v0.27.2"
+#define LARECOMP_VERSION "v0.27.3"
 extern "C" const char *rt_version(void) { return LARECOMP_VERSION; }  // (runtime/main.c: the log's first line)
 extern "C" const char *larecomp_version(void) { return LARECOMP_VERSION; }  // (the shader caches' tag)
 
@@ -732,8 +732,16 @@ static bool xbox_layout_wanted(void) {
     struct stat sb;
     return !ok || stat(XBOX_ATTACK_HOST, &sb) || (uint64_t)sb.st_size != xr.arc_size;
 }
+// zaprompts draws the icons from Pokémon Z-A's archives (arc/data.trpfs): Legends: Arceus' RomFS has none, so every
+// try ended in "no arc/data.trpfs / data.trpfd in it" (exit 1, logged in the RecompLauncher setup too). The icons the
+// release ships (textures/prompts: paths.c sync_bundled_prompts) are the ones used; LARECOMP_ZAPROMPTS=1 still runs it.
+static bool prompts_tool_on(void) {
+    const char *e = getenv("LARECOMP_ZAPROMPTS");
+    return e && *e && strcmp(e, "0");
+}
 // (3 tries: a game closed before zaprompts is done may end it with the process)
 static bool prompts_wanted(void) {
+    if (!prompts_tool_on()) return false;
     char tool[1100];
     int tries = 0;
     prompts_marked("textures/prompts.tried", &tries);
@@ -743,6 +751,7 @@ static bool prompts_wanted(void) {
 // wait: until made (the setup), else started and left running (a boot, a rebind)
 static bool make_prompts(bool wait) {
     char tool[1100];
+    if (!prompts_tool_on()) return false;
     if (g_prompts_busy.exchange(true)) return false;
     if (!rt_resource("zaprompts/zaprompts" PLAT_EXE_SUFFIX, "build/helper/zaprompts/zaprompts" PLAT_EXE_SUFFIX, tool, sizeof tool)) {
         g_prompts_busy = false;
@@ -840,6 +849,108 @@ static bool build_game_code(void) {
         else set_failure(FAIL_BUILD, gamebuild_killed() ? why : "");
     }
     return ok;
+}
+
+// ------------------------------------------------------------------ RecompLauncher's setup step (--prepare)
+// `PokeL-ARecomp --prepare --game=<base .nsp/.xci> --update=<1.1.1 .nsp> --keys=<prod.keys> [--title-keys=<file>]`
+// (runtime/main.c; recomplauncher.json's prepare): what the start screen's setup does - the packages read into the
+// data root (zaimport), the version checked, the game code built for this PC, the button icons drawn - with no window.
+// It prints "progress <0..1> <what>" lines on stdout as it goes, the reason last when it fails, and exits 0 when the
+// game is ready (writing extracted/.recomplauncher-prepared, prepare.done). The same packages and keys a second time
+// skip the import ("progress 1 Already built" when the game code is current too). Exit codes: 2 bad arguments,
+// 3 import failed, 4 wrong game version, 5 game code build failed, 6 game files incomplete.
+static void prep_line(double f, const char *what) {
+    printf("progress %.3f %s\n", f < 0 ? 0 : f > 1 ? 1 : f, what);
+    fflush(stdout);
+}
+static std::atomic<bool> g_prep_importing{false};
+static void *prep_import_progress(void *) {  // (the import's own counter, as the bar reads it: about every 2 s)
+    while (g_prep_importing.load()) {
+        unsigned long long t = g_total, d = g_done;
+        if (t) prep_line(0.25 * (double)d / (double)t, "Reading your game files");
+        SDL_Delay(2000);
+    }
+    return NULL;
+}
+static void prep_build_progress(double f, const char *step) { prep_line(0.25 + 0.7 * f, step ? step : "Compiling the game code"); }
+
+extern "C" int launcher_prepare(const char *root, const char *game, const char *update, const char *keys,
+                                const char *title_keys) {
+    g_root = root;
+    settings_load();
+    if (!game || !*game || !keys || !*keys) {
+        printf("PokeL-ARecomp --prepare needs --game=<your base game .nsp or .xci> and --keys=<your prod.keys>.\n");
+        return 2;
+    }
+    mkdir(g_root.c_str(), 0755);
+    std::vector<std::string> pkgs = {game};
+    if (update && *update) pkgs.push_back(update);
+    // (the inputs' identity: the same packages and keys again need no new import)
+    std::string stamp;
+    for (const std::string &f : pkgs) {
+        struct stat sb;
+        char line[1300];
+        snprintf(line, sizeof line, "%s|%lld|%lld\n", f.c_str(), stat(f.c_str(), &sb) ? 0LL : (long long)sb.st_size,
+                 stat(f.c_str(), &sb) ? 0LL : (long long)sb.st_mtime);
+        stamp += line;
+    }
+    std::string stamp_path = g_root + "/.recomplauncher-import", done_path = g_root + "/.recomplauncher-prepared", old;
+    if (FILE *f = fopen(stamp_path.c_str(), "rb")) {
+        char buf[8192];
+        size_t n = fread(buf, 1, sizeof buf, f);
+        old.assign(buf, n);
+        fclose(f);
+    }
+    bool imported = old == stamp && check_copied_files(g_root).empty();
+    remove(done_path.c_str());  // (written again only once this run has finished)
+    if (!imported) {
+        remove(stamp_path.c_str());
+        prep_line(0.01, "Reading your game files");
+        g_done = 0, g_total = 0;
+        g_prep_importing = true;
+        pthread_t t;
+        bool ticker = pthread_create(&t, NULL, prep_import_progress, NULL) == 0;
+        std::string err;
+        bool ok = import_packages(pkgs, keys, title_keys && *title_keys ? title_keys : find_title_keys(game, keys), err);
+        g_prep_importing = false;
+        if (ticker) pthread_join(t, NULL);
+        if (!ok) {
+            printf("Couldn't read your game files: %s\n", err.c_str());
+            printf("Check that the base game and the 1.1.1 update are your own dumps and that prod.keys is current.\n");
+            return 3;
+        }
+        if (FILE *f = fopen(stamp_path.c_str(), "wb")) { fputs(stamp.c_str(), f); fclose(f); }
+    }
+    if (!build_id_ok(g_root + "/exefs/main")) {
+        printf("This isn't Pokémon Legends: Arceus 1.1.1. Pick the 1.1.1 update (v262144) along with the base game.\n");
+        return 4;
+    }
+    if (check_game_files(g_root).empty()) {  // (the game code current too: gamelib_present)
+        prep_line(1, "Already built");
+        if (FILE *f = fopen(done_path.c_str(), "wb")) { fputs(LARECOMP_VERSION "\n", f); fclose(f); }
+        return 0;
+    }
+    prep_line(0.25, "Compiling the game code");
+    int cores = SDL_GetNumLogicalCPUCores(), ram_gb = SDL_GetSystemRAM() / 1024;
+    int ram_jobs = ram_gb >= 4 ? (ram_gb - 2) / 2 : 1, jobs = cores < ram_jobs ? cores : ram_jobs;
+    if (jobs < 1) jobs = 1;
+    if (jobs > 10) jobs = 10;
+    GameBuildOpts o = {prep_build_progress, jobs, NULL};
+    char why[512] = "";
+    if (!gamebuild_run(g_root.c_str(), &o, why, sizeof why)) {
+        printf("The game code didn't build: %s\n", why[0] ? why : "see logs/PokeL-ARecomp.log");
+        printf("Make sure about 4 GB are free, turn code cheats off, and try again.\n");
+        return 5;
+    }
+    std::string missing = check_game_files(g_root);
+    if (!missing.empty()) {
+        printf("The game files are incomplete: %s\n", missing.c_str());
+        return 6;
+    }
+    if (prompts_wanted()) { prep_line(0.97, "Drawing the button icons"); make_prompts(true); }
+    if (FILE *f = fopen(done_path.c_str(), "wb")) { fputs(LARECOMP_VERSION "\n", f); fclose(f); }
+    prep_line(1, "Ready to play");
+    return 0;
 }
 
 static void *extract_thread(void *) {
@@ -2485,7 +2596,10 @@ extern "C" void launcher_run(const char *root) {
     settings_load();
     lang_update();
     static bool update_checked;  // (once per launch, not again after a "Title screen" reboot)
-    if (!update_checked && !getenv("LARECOMP_NO_UPDATE_CHECK")) {
+    // (started by RecompLauncher - RECOMPLAUNCHER=1: it installs and updates the game itself, and our own check or
+    // updater replacing files under it would break its version tracking: no check at all then)
+    bool by_recomplauncher = getenv("RECOMPLAUNCHER") && !strcmp(getenv("RECOMPLAUNCHER"), "1");
+    if (!update_checked && !getenv("LARECOMP_NO_UPDATE_CHECK") && !by_recomplauncher) {
         update_checked = true;
         pthread_t t;
         if (pthread_create(&t, NULL, update_thread, NULL) == 0) pthread_detach(t);

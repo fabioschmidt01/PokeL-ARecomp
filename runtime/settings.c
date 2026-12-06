@@ -36,7 +36,15 @@ bool gpu_feature_on(int feature, const char *env) {
     // own memory, Focus Blast on an RX 9060 XT every time: #63; #92) came from a run that prepared them, and the same
     // player's runs without them, a long one too, never faulted. (The pipelines are then built as the game first uses
     // them: a short hitch the first time an effect shows.)
-    return !(g_gpu_vendor == 0x1002 && (feature == GPU_ROBUST2 || feature == GPU_SHADER_PREP));
+    //
+    // Robust access 2 stays off only with AMD's own Windows driver (that RX 9070 XT). On Linux the driver is Mesa's RADV,
+    // which needs it: without it a draw with an empty buffer or descriptor makes RADV read address 0 - an RX 6900 XT on
+    // Mesa 26.3 crashed in vkCmdDraw on the first frames (issue #37; the invisible game of #39 on a Steam Machine is
+    // likely the same). F1 > Compatibility or LARECOMP_VK_ROBUST2=0/1 still decides.
+#ifdef _WIN32
+    if (g_gpu_vendor == 0x1002 && feature == GPU_ROBUST2) return false;
+#endif
+    return !(g_gpu_vendor == 0x1002 && feature == GPU_SHADER_PREP);
 }
 
 Settings g_settings = {

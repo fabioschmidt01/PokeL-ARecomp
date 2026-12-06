@@ -255,9 +255,19 @@ static bool pointer_root(const char *home, char *out, size_t n) {
     return true;
 }
 
+// The data root given from outside: LARECOMP_DATA_ROOT (tests, players), else RECOMPLAUNCHER_DATA - RecompLauncher's
+// {data} folder (<its install>/recompdata), made before it starts us, where everything we write must go so it moves,
+// backs up and survives updates with the game (recomplauncher.json, docs: "Where your game writes"). NULL: neither.
+static const char *data_root_env(void) {
+    const char *e = getenv("LARECOMP_DATA_ROOT");
+    if (e && *e) return e;
+    e = getenv("RECOMPLAUNCHER_DATA");
+    return e && *e ? e : NULL;
+}
+
 bool rt_data_root_early(char *out, size_t n) {
-    const char *env = getenv("LARECOMP_DATA_ROOT");
-    if (env && *env) return (size_t)snprintf(out, n, "%s", env) < n;
+    const char *env = data_root_env();
+    if (env) return (size_t)snprintf(out, n, "%s", env) < n;
     if (is_dir("extracted")) return false;  // (dev mode)
     char home[1024];
     default_home(home, sizeof home);
@@ -330,8 +340,8 @@ void rt_paths_init(void) {
     exe_dir(g_exe_dir, sizeof g_exe_dir);
     default_home(g_home, sizeof g_home);
     char root[1024];
-    const char *env = getenv("LARECOMP_DATA_ROOT");
-    if (env && *env) snprintf(root, sizeof root, "%s", env);
+    const char *env = data_root_env();
+    if (env) snprintf(root, sizeof root, "%s", env);
     else if (is_dir("extracted")) snprintf(root, sizeof root, "%s", g_start), g_dev = true;  // dev / portable: as before
     else {
         snprintf(root, sizeof root, "%s", g_home);
@@ -515,8 +525,8 @@ unsigned long long rt_game_files_size(const char *game_dir) {
 
 // ---- choosing another data folder, moving the data there (the start screen: runtime/ui/launcher.mm)
 const char *rt_data_root_fixed(void) {
-    const char *env = getenv("LARECOMP_DATA_ROOT");
-    if (env && *env) return "Set by LARECOMP_DATA_ROOT.";
+    if (getenv("LARECOMP_DATA_ROOT") && *getenv("LARECOMP_DATA_ROOT")) return "Set by LARECOMP_DATA_ROOT.";
+    if (data_root_env()) return "Kept by RecompLauncher.";
     if (g_dev) return "A source checkout uses its own folder.";
     return NULL;
 }

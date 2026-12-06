@@ -88,6 +88,11 @@ void rt_crash_explain(char *out, size_t n, const char *log_path) {
         snprintf(head, sizeof head, "The game code was built for other game files or another version of %s", app);
         snprintf(what, sizeof what, "Start %s again: the start screen rebuilds the game code for these game "
                  "files by itself.", app);
+    } else if (has("is damaged (Windows error 193)")) {  // (gamelib.c open_lib: its .id already removed)
+        snprintf(head, sizeof head, "The compiled game code is damaged");
+        snprintf(what, sizeof what, "Start %s again: the start screen compiles the game code again. If this comes "
+                 "back, add the %s folder to your antivirus exclusions, make sure the drive has about 5 GB free, and "
+                 "don't close %s while it compiles.", app, app, app);
     } else if (has("unsupported version of the game")) {
         snprintf(head, sizeof head, "Wrong version of the game");
         snprintf(what, sizeof what, "%s needs version %s of the game. Set up those game files on the start screen "

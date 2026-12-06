@@ -1255,12 +1255,18 @@ void plat_proc_kill(PlatProc p) {
     free(child);
 }
 
+// The whole exit code of the last child plat_proc_wait saw end on this thread: the return value caps it at 255, and a
+// crash's NTSTATUS (0xC0000005, 0xC0000135...) is what says why a helper died with nothing in its log (issue #45).
+static __thread unsigned long g_last_exit_code;
+unsigned long plat_proc_last_exit_code(void) { return g_last_exit_code; }
+
 int plat_proc_wait(PlatProc p, bool block) {
     WinProcess *child = (WinProcess *)p;
     DWORD w = WaitForSingleObject(child->process, block ? INFINITE : 0);
     if (w == WAIT_TIMEOUT) return -1;
     DWORD code = 255;
     if (w == WAIT_OBJECT_0) GetExitCodeProcess(child->process, &code);
+    g_last_exit_code = code;
     CloseHandle(child->process);
     if (child->job) CloseHandle(child->job);
     free(child);
@@ -1388,6 +1394,12 @@ void rt_log_moved(const char *path) {
     snprintf(g_log_path, sizeof g_log_path, "%s", full);
     ReleaseMutex(g_log_mutex);
 }
+
+// The session log is open (log_to_file_without_console: a double-click start): main.c then leaves stderr where it is.
+// Before v0.27.3 it still moved it to logs/play.log - rt_stderr_is_console below looks at the process's standard
+// handle, which the session redirect doesn't change - and PokeL-ARecomp.log, the file players are asked to send, kept
+// only its first three lines ([session], [info], [paths]: issues #35, #41, #47, #48).
+int rt_session_log_active(void) { return g_log_path[0] != 0; }
 
 // stderr still the console (no redirect: started by a double click) - main.c then logs to a file
 int rt_stderr_is_console(void) {

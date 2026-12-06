@@ -826,6 +826,7 @@ static void *mem_find(const void *buf, size_t blen, const void *pat, size_t plen
     return NULL;
 }
 
+static bool g_field_cfg_skip_log;
 static void pla_patch_field_cfg_range(uint8_t *dst, uint64_t size, uint64_t off, uint64_t f_start, uint64_t f_size) {
     if (!f_start || !f_size) return;
     if (off + size <= f_start || off >= f_start + f_size) return;
@@ -840,20 +841,36 @@ static void pla_patch_field_cfg_range(uint8_t *dst, uint64_t size, uint64_t off,
     uint32_t len_npc  = (g_settings.draw_distance == DRAW_DISTANCE_STANDARD) ? 2 : 3;
     uint32_t len_tree = 3;
 
+    // Each value sits right before its key's name in the file (the game's 1.1.1 field_common_config.bin): the name is
+    // checked first, so a mod's own field_common_config.bin with another layout (a "Despawn Radius" mod...) is left as
+    // it is instead of getting these bytes written into the middle of other settings (trees and NPCs vanishing, #48 /
+    // #53 were looked at for this). A name outside this read: that value isn't written either.
     struct PatchEntry {
         uint64_t file_offset;
         const void *data;
         size_t len;
+        uint64_t name_offset;
+        const char *name;
     } p[] = {
-        { 152, &len_poke, 4 },
-        { 156, poke_rad, (len_poke == 2) ? 2 : 4 },
-        { 280, &len_npc, 4 },
-        { 284, npc_rad, (len_npc == 2) ? 2 : 4 },
-        { 1624, &len_tree, 4 },
-        { 1628, tree_vis, 4 }
+        { 152, &len_poke, 4, 180, "kArea00NpcPokeLoadRadius" },
+        { 156, poke_rad, (len_poke == 2) ? 2 : 4, 180, "kArea00NpcPokeLoadRadius" },
+        { 280, &len_npc, 4, 308, "kArea00NpcLoadRadius" },
+        { 284, npc_rad, (len_npc == 2) ? 2 : 4, 308, "kArea00NpcLoadRadius" },
+        { 1624, &len_tree, 4, 1660, "kTreeVisibleDistance" },
+        { 1628, tree_vis, 4, 1660, "kTreeVisibleDistance" }
     };
 
     for (size_t i = 0; i < sizeof(p) / sizeof(p[0]); i++) {
+        uint64_t n_start = f_start + p[i].name_offset, n_len = strlen(p[i].name);
+        if (n_start < off || n_start + n_len > off + size || memcmp(dst + (n_start - off), p[i].name, n_len)) {
+            uint64_t v_start = f_start + p[i].file_offset;
+            if (v_start < off + size && v_start + p[i].len > off && !g_field_cfg_skip_log) {  // (it would have written)
+                g_field_cfg_skip_log = true;
+                LOG("[draw-distance] field_common_config.bin isn't laid out as the game's own (a mod's?): %s left as it is\n",
+                    p[i].name);
+            }
+            continue;
+        }
         uint64_t p_start = f_start + p[i].file_offset;
         uint64_t p_end = p_start + p[i].len;
         uint64_t a = (off > p_start) ? off : p_start;
