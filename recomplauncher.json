@@ -22,11 +22,11 @@
     }
   ],
   "start": {
-    "program": ["PokeL-ARecomp.exe", "PokeL-ARecomp-linux-x86_64.AppImage"],
+    "program": ["PokeL-ARecomp.exe", "PokeL-ARecomp-linux-x86_64.AppImage", "AppRun"],
     "args": ["--play"]
   },
   "prepare": {
-    "program": ["PokeL-ARecomp.exe", "PokeL-ARecomp-linux-x86_64.AppImage"],
+    "program": ["PokeL-ARecomp.exe", "PokeL-ARecomp-linux-x86_64.AppImage", "AppRun"],
     "args": ["--prepare", "--game={input:game}", "--update={input:update}", "--keys={input:keys}"],
     "label": "Reading your game files and compiling the game code for your PC",
     "done": ["{data}/extracted/.recomplauncher-prepared"]

@@ -153,7 +153,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: PokeL-ARecomp-linux-x86_64
-          path: build/dist/*.AppImage
+          path: |
+            build/dist/*.AppImage
+            build/dist/*.tar.gz
           if-no-files-found: error
 
   release:
@@ -197,6 +199,7 @@ jobs:
             echo "### Downloads"
             echo "- **Windows**: \`PokeL-ARecomp-windows-x64.zip\`"
             echo "- **Linux**: \`PokeL-ARecomp-${TAG}-linux-x86_64.AppImage\` (glibc 2.35+, Steam Deck / Ubuntu / Mint / Fedora / Arch)"
+            echo "- **Linux (folder)**: \`PokeL-ARecomp-${TAG}-linux-x86_64.tar.gz\` (the same files as the AppImage, unpacked; start \`AppRun\`)"
             echo
             if [ -s .github/RELEASE_NOTES.md ]; then
               cat .github/RELEASE_NOTES.md
@@ -212,6 +215,7 @@ jobs:
           files: |
             dist-release/*.zip
             dist-release/*.AppImage
+            dist-release/*.tar.gz
             recomplauncher.json
           name: "PokeL-ARecomp ${{ github.ref_name }}"
           draft: false

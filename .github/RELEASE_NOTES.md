@@ -14,6 +14,7 @@
 
 #### 🚀 RecompLauncher
 - PokeL-ARecomp can be installed, set up and started from **[RecompLauncher](https://recomplauncher.com/game/pokel-arecomp)**: it asks for your game, update and keys once, reads and compiles the game for you, and shows the main settings (window, resolution, frame rate, upscaling, anti-aliasing, volume...) on the game's page.
+- **Linux folder download:** besides the AppImage, each release now has a `.tar.gz` with the same files unpacked (start `AppRun`), and `recomplauncher.json` is attached on its own too.
 - Fixed: with an older `extracted` folder next to the program, the game could load that copy of the game code instead of the right one and close with "built for another version".
 
 #### 🛠️ Game code build (start screen)

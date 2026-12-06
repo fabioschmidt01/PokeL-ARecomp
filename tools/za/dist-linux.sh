@@ -144,3 +144,10 @@ rm -f "$OUT"
 APPIMAGE_EXTRACT_AND_RUN=1 ARCH=$ARCH build/linux/src/appimagetool-x86_64.AppImage --no-appstream \
     --runtime-file build/linux/src/runtime-x86_64 "$APPDIR" "$OUT"
 ls -la "$OUT"
+
+# ---- the same folder as a tarball (RecompLauncher: "a tarball and an AppImage of the same folder" - its fallback when
+# an AppImage can't be unpacked, and for players who'd rather have a plain folder). Started from AppRun.
+TAR="build/dist/PokeL-ARecomp-$VERSION-linux-$ARCH.tar.gz"
+rm -f "$TAR"
+tar -C "$APPDIR" --owner=0 --group=0 --transform 's,^\.,PokeL-ARecomp,' -czf "$TAR" .
+ls -la "$TAR"
