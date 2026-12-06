@@ -1136,6 +1136,7 @@ static struct {
     uint32_t channel_mask;
     uint8_t color_state[4], ds[8], ms[0x18], poly[4];
     float poly_offset[3];
+    float alpha_ref;      // nvnCommandBufferSetAlphaRef: the alpha test's reference (color_state[2]: its compare)
     uint8_t depth_clamp;  // nvnCommandBufferSetDepthClamp
     uint32_t attrib[16];
     int nattrib;
@@ -2710,6 +2711,7 @@ typedef struct {
     uint8_t blend[8][8];
     uint8_t blend_on, a2c, topo_class, poly_fill, depth_clamp;
     uint8_t restart;  // (no extended dynamic state 2 only: primitive restart, a strip topology)
+    uint8_t alpha_func;  // the alpha test's compare (NVN 1..7, NEVER..GEQUAL; 0: none / ALWAYS): pipe_ci_fill
     uint32_t write_mask[8];
     FixedState fx;    // (no extended dynamic state only: what draw_ sets as dynamic state otherwise)
 } PipeKey;
@@ -2768,6 +2770,7 @@ typedef struct {
     uint8_t blend_on;               // color state blend enables
     const uint8_t (*blend)[8];
     uint8_t a2c, topo_class, poly_fill;
+    uint8_t alpha_func;             // color state alpha test (NVN: 8 ALWAYS, the default)
 } PipeIn;
 
 // vl (optional): the vertex layout, also when the key leaves it out (dynamic vertex input)
@@ -2828,12 +2831,24 @@ static void pipe_key_fill(PipeKey *k, Prog *pr, const PipeIn *in, const VkFormat
     k->a2c = in->a2c;
     k->topo_class = in->topo_class;
     k->poly_fill = in->poly_fill;
+    // the alpha test (nvnColorStateSetAlphaTest): Vulkan has none, the fragment shader discards instead (translate.c,
+    // ALPHA_FUNC), against the reference rscale[65].y holds. Only where it can apply - colour target 0 a float format the
+    // shader writes the alpha of - and only in the pipelines that test (ALWAYS stays 0: the same pipeline as before, the
+    // discard specialised away, early depth kept). Pokémon Legends: Arceus' area and Strong / Agile Style titles reveal
+    // their text with it (GREATER, the reference falling over half a second): without it the whole layer showed as an
+    // opaque box (issue #26).
+    if (in->alpha_func >= 1 && in->alpha_func <= 7 && k->ncolor && in->rt_fmt[0] && !rt_kind(in->rt_fmt[0]) &&
+        (pr->fi->out_mask & 0x8))
+        k->alpha_func = in->alpha_func;
 }
 
 // A pipeline's create info from its key (the structures point into each other and into the key: filled in place)
 typedef struct {
     VkPipelineShaderStageCreateInfo stages[2];
     VkPipelineShaderStageRequiredSubgroupSizeCreateInfo req32_fs;
+    VkSpecializationMapEntry spec_me;  // (the fragment shader's ALPHA_FUNC: the alpha test, when the key has one)
+    VkSpecializationInfo spec;
+    uint32_t spec_alpha;
     VkVertexInputAttributeDescription va[32];
     VkVertexInputBindingDescription vb[17];
     VkVertexInputBindingDivisorDescriptionEXT vd[17];
@@ -2880,6 +2895,12 @@ static void pipe_ci_fill(PipeCI *c, const PipeKey *k) {
             .requiredSubgroupSize = 32
         };
         c->stages[1].pNext = &c->req32_fs;
+    }
+    if (k->alpha_func) {  // (constant_id 31: translate.c's ALPHA_FUNC)
+        c->spec_alpha = k->alpha_func;
+        c->spec_me = (VkSpecializationMapEntry){31, 0, 4};
+        c->spec = (VkSpecializationInfo){1, &c->spec_me, 4, &c->spec_alpha};
+        c->stages[1].pSpecializationInfo = &c->spec;
     }
     uint32_t na = 0, nb = 0, nd = 0;
     for (int i = 0; i < 32; i++)
@@ -6145,6 +6166,7 @@ static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t
     rs[0][0] = rs[0][1] = 1; rs[0][2] = rs[0][3] = 0;
     if (rscale_row0) memcpy(rs[0], rscale_row0, 16);
     rs[65][0] = g_mirror_w; rs[65][1] = rs[65][2] = rs[65][3] = 0;
+    if (stage == 1) rs[65][1] = st.alpha_ref;  // (the alpha test's reference: translate.c's ALPHA_FUNC)
     if (stage == 0 && xfb_on)
         for (int b = 0; b < 4; b++) {
             uint64_t a = xfb_addr[b];
@@ -7328,7 +7350,8 @@ static void draw_(CmdRec *r, bool indexed) {
     uint32_t rt_fmt[8] = {0};
     for (int i = 0; i < st.rt.ncolor && i < 8; i++) rt_fmt[i] = st.rt.color[i] ? st.rt.color[i]->format : 0;
     const PipeIn in = {st.attrib, st.nattrib, (const uint32_t (*)[2])st.stream, st.nstream, rt_fmt, st.channel_mask,
-                       st.color_state[0], (const uint8_t (*)[8])st.blend, st.ms[0xC] != 0, cls, st.poly[2] != 1};
+                       st.color_state[0], (const uint8_t (*)[8])st.blend, st.ms[0xC] != 0, cls, st.poly[2] != 1,
+                       st.color_state[2]};
     // the key's parts draw_ adds to pipe_key_fill's: the depth clamp (in depth-only passes - shadow maps: the casters past
     // the light's planes - and in passes without depth - the UI: its quads ask for it, and some lie outside the depth
     // range, the item-count window after using a candy stayed hidden; not in colour passes with depth: Vulkan's clamp
@@ -9952,6 +9975,7 @@ static void exec_list(uint64_t handle, int depth) {
             break;
         }
         case CMD_SET_POLYGON_OFFSET: memcpy(st.poly_offset, r->f, sizeof st.poly_offset); break;
+        case CMD_SET_ALPHA_REF: st.alpha_ref = r->f[0]; break;
         case CMD_SET_DEPTH_CLAMP: st.depth_clamp = r->x[0] & 1; break;
         case CMD_SET_PRIMITIVE_RESTART: st.prim_restart = r->x[0] != 0; st.restart_index = (uint32_t)r->x[1]; break;
         case CMD_SET_COPY_STRIDES: st.copy_row_stride = r->x[0]; st.copy_image_stride = r->x[1]; break;
