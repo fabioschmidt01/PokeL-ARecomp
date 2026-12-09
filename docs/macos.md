@@ -1,8 +1,8 @@
 # PokeL-ARecomp on macOS (Apple Silicon)
 
 Status: **experimental, build from source only.** It runs on the Metal renderer (no Vulkan / MoltenVK). Tested on one
-Mac (M4 Pro, 48 GB) from a new game through the name entry and the Obsidian Fieldlands beach (Laventon and the three
-starters). Nothing past that has been tried on macOS yet. There is no release `.app` / `.dmg` for this project yet.
+Mac (M4 Pro, 48 GB) from a new game, past the Obsidian Fieldlands beach (Laventon and the three starters) and into
+Jubilife Village, up to the player's first night in their room. Nothing past that has been tried on macOS yet. There is no release `.app` / `.dmg` for this project yet.
 
 You need your own copy of the game (base game + the 1.1.1 update, and `prod.keys`), as on the other systems.
 

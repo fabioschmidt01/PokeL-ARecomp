@@ -20,7 +20,7 @@ OS and GPU are reimplemented on Vulkan, and no emulator runs while you play.
 
 > [!WARNING]
 > This is early work. It has been played on **Linux** (Intel iGPU) from a new game through Jubilife Village, and on
-> **macOS** (Apple Silicon, Metal) up to the Obsidian Fieldlands beach ([docs/macos.md](macos.md)). Windows builds have
+> **macOS** (Apple Silicon, Metal) up to the first night in Jubilife Village ([docs/macos.md](macos.md)). Windows builds have
 > not been tried with Arceus yet.
 
 ## What works
