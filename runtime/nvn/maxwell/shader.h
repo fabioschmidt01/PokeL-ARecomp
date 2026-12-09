@@ -79,6 +79,7 @@ typedef struct {
     bool writes_depth, uses_discard, writes_point_size;
     bool writes_layer;      // vertex: writes the render target layer (attribute 0x64)
     bool uses_gmem;         // global memory access: bind the guest heap at GMEM_BUFFER_INDEX
+    bool uses_xfb;          // (MSL vertex) writes transform feedback: the table at GMEM_BUFFER_INDEX carries xfb rows
     bool uses_gmem_map;     // (GLSL compute only) gmem loads look their address up in GMap (uniform, binding
                             // GMAP_BUFFER_INDEX) and read GFast (storage, GFAST_BUFFER_INDEX) - a device-local copy of the
                             // dispatch's storage buffers - when found, stores too (copied back after the dispatch).
@@ -96,6 +97,10 @@ typedef struct {
 
 // Global memory (LDG/STG) is addressed through one buffer that wraps the guest heap.
 #define GMEM_BUFFER_INDEX 17
+// Metal: guest memory reaches shaders as a table of wrapped 256 MB chunks (constant GTab &gtab at GMEM_BUFFER_INDEX,
+// one device pointer a chunk, null for chunks without mapped memory: their accesses read 0 / are dropped, as past the
+// old single buffer's end). runtime/rt.h GMEM_CHUNK_SHIFT must match (runtime/nvn/metal.m checks).
+#define MSL_GMEM_CHUNK_SHIFT 28
 // (MSL) Metal's sampler slots a stage. A shader with more textures takes its samplers as an array of all the slots
 // and the slot of each texture from a table of uints at SMAP_BUFFER_INDEX (fragment, compute; [i] = texture i's slot).
 #define MSL_MAX_SAMPLERS 16

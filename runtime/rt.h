@@ -27,15 +27,14 @@ static inline void __attribute__((format(printf, 1, 2))) rt_log(const char *fmt,
 
 // ---- address space layout (guest addresses == host addresses)
 // macOS reserves 0x2_0000_0000-0x70_0000_0000, and guest addresses must fit in 39 bits, so the
-// guest lives in a 12.5 GB window at 0x70_0000_0000 claimed at startup (see main.c).
+// guest lives in a 64 GB window at 0x70_0000_0000 claimed at startup (see main.c).
 #define GUEST_LO     0x7000000000ull
-#ifdef __APPLE__
-#define GUEST_HI     0x7320000000ull
-#else  // room for an SDK's virtual address memory too (Pokémon Legends Z-A reserves 12 GB, Pokémon Legends Arceus
-       // 32 GB in one piece for its main StandardAllocator, in the alias region below; MAP_NORESERVE). The top of the
-       // Switch's 39-bit address space.
+// Room for an SDK's virtual address memory too (Pokémon Legends Z-A reserves 12 GB, Pokémon Legends Arceus 32 GB in
+// one piece for its main StandardAllocator, in the alias region below; MAP_NORESERVE, and on macOS untouched pages of
+// the mach_vm_allocate cost nothing). The top of the Switch's 39-bit address space. macOS had a 12.5 GB window (to
+// 0x73_2000_0000) with a 4 GB alias region until Arceus: its StandardAllocator::Initialize(nullptr, 32 GB) found no
+// room and the SDK aborted at startup ("abort on result 0x0", LARECOMP_LOG_HEAPS=1 shows the call).
 #define GUEST_HI     0x8000000000ull
-#endif
 #define MAIN_BASE    0x7000000000ull
 #define SDK_BASE     0x7008000000ull   // (128 MB for main: Pokémon Legends Z-A's image is 0x5f7a000)
 #define SUBSDK_BASE  0x700a000000ull   // subsdk0, then one every SUBSDK_STEP (Pokémon Legends Arceus: 5.5 and 9.8 MB)
@@ -46,15 +45,38 @@ static inline void __attribute__((format(printf, 1, 2))) rt_log(const char *fmt,
 #define TLS_SIZE     0x0000400000ull
 #define HLE_HEAP     0x7092000000ull   // guest-visible memory owned by host code
 #define HLE_HEAP_SIZE 0x000E000000ull
-#ifdef __APPLE__
-#define ALIAS_BASE   0x7100000000ull   // alias region (svcMapMemory targets)
-#define ALIAS_SIZE   0x0100000000ull
-#else  // alias region (svcMapMemory targets; an SDK's virtual address memory reserves its address regions here)
+// alias region (svcMapMemory targets; an SDK's virtual address memory reserves its address regions here)
 #define ALIAS_BASE   0x7400000000ull
 #define ALIAS_SIZE   0x0C00000000ull   // 48 GB, up to GUEST_HI (16 GB fit Z-A; Arceus reserves 32 GB in one piece)
-#endif
 #define HEAP_BASE    0x7240000000ull
 #define HEAP_MAX     0x00D0000000ull   // 3.25 GB
+
+// Metal: shader global memory (LDG / STG / ATOM) and memory pools reach guest memory through buffers that wrap it in
+// place. One buffer can't hold the window: Pokémon Legends Arceus keeps its GPU data in its 32 GB virtual address
+// heap (the alias region), and the GPU's maxBufferLength is ~60% of RAM (28 GB on a 48 GB Mac) - and a wrapped range
+// counts against what the GPU keeps resident, mapped or not (all 56 GB wrapped: the high chunks read as zero). So the
+// window is cut in 256 MB chunks, and only those the kernel has mapped memory in are wrapped (region_add marks them
+// here; runtime/nvn/metal.m gmem_sync wraps them). Until then everything Arceus' shaders read from its heap - the
+// glyph records of all its dialogue text among them - read as zero: no text.
+#define GMEM_LO          HEAP_BASE
+#define GMEM_HI          GUEST_HI
+#define GMEM_CHUNK_SHIFT 28
+#define GMEM_NCHUNK      ((unsigned)((GMEM_HI - GMEM_LO + (1ull << GMEM_CHUNK_SHIFT) - 1) >> GMEM_CHUNK_SHIFT))
+extern uint64_t g_gmem_used[(GMEM_NCHUNK + 63) / 64];  // chunks with mapped memory (bits; set, never cleared)
+extern uint32_t g_gmem_gen;                            // bumped when a bit is set
+static inline void gmem_note_mapped(uint64_t addr, uint64_t size) {
+    if (!size || addr + size <= GMEM_LO || addr >= GMEM_HI) return;
+    uint64_t lo = addr < GMEM_LO ? 0 : addr - GMEM_LO, hi = (addr + size > GMEM_HI ? GMEM_HI : addr + size) - GMEM_LO;
+    bool any = false;
+    for (uint64_t i = lo >> GMEM_CHUNK_SHIFT; i <= (hi - 1) >> GMEM_CHUNK_SHIFT; i++) {
+        uint64_t bit = 1ull << (i & 63);
+        if (!(__atomic_load_n(&g_gmem_used[i >> 6], __ATOMIC_RELAXED) & bit)) {
+            __atomic_fetch_or(&g_gmem_used[i >> 6], bit, __ATOMIC_RELAXED);
+            any = true;
+        }
+    }
+    if (any) __atomic_fetch_add(&g_gmem_gen, 1, __ATOMIC_RELEASE);
+}
 
 // ---- the game (kernel.c; set from exefs/main.npdm by main.c)
 extern uint64_t g_program_id;  // GetInfo 18, Link's Awakening's by default

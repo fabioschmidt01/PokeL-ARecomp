@@ -14,6 +14,7 @@
 #include <stdatomic.h>
 
 #include "nvn.h"
+#include "maxwell/shader.h"  // (GMEM_BUFFER_INDEX, MSL_GMEM_CHUNK_SHIFT)
 #include "rqueue.h"
 #include "../game_addresses.h"
 #include "renderer.h"
@@ -31,6 +32,93 @@ static id<MTLRenderPipelineState> present_pipe;
 static id<MTLSamplerState> present_sampler;
 id<MTLBuffer> g_guest_buffer;  // wraps the guest heap so GPU addresses map to buffer offsets
 uint64_t g_guest_buffer_base;
+
+// ---- shader global memory: the chunk table (rt.h GMEM_*; the shaders' side: maxwell/shader.h MSL_GMEM_CHUNK_SHIFT)
+_Static_assert(GMEM_CHUNK_SHIFT == MSL_GMEM_CHUNK_SHIFT, "the translator's chunk size is the kernel's");
+static id<MTLBuffer> g_gchunk[GMEM_NCHUNK];
+static __unsafe_unretained id<MTLResource> g_gres[GMEM_NCHUNK];  // (the wrapped ones, for useResources; g_gchunk owns them)
+static unsigned g_gres_n;
+static id<MTLBuffer> g_gtab;  // GMEM_NCHUNK device pointers (gpuAddress), 0 for chunks not wrapped
+static uint32_t g_gsynced = ~0u;
+
+void gmem_sync(void) {
+    // The heap range is always wrapped, as the single buffer before the chunks wrapped it: the renderer keeps memory of
+    // its own there that no kernel region covers - the storage-buffer snapshot ring at its end (renderer.m
+    // snap_ring_base), where draws' storage buffers are redirected. Unwrapped, Pokémon Legends Arceus' characters
+    // (skinning / instance data read through it) vanished.
+    if (!g_gtab) gmem_note_mapped(HEAP_BASE, HEAP_MAX);
+    uint32_t gen = __atomic_load_n(&g_gmem_gen, __ATOMIC_ACQUIRE);
+    if (gen == g_gsynced && g_gtab) return;
+    g_gsynced = gen;
+    if (!g_gtab) g_gtab = [dev newBufferWithLength:GMEM_NCHUNK * 8 options:MTLResourceStorageModeShared];
+    uint64_t *tab = (uint64_t *)g_gtab.contents;
+    for (unsigned i = 0; i < GMEM_NCHUNK; i++) {
+        if (g_gchunk[i] || !(__atomic_load_n(&g_gmem_used[i >> 6], __ATOMIC_RELAXED) >> (i & 63) & 1)) continue;
+        uint64_t lo = GMEM_LO + ((uint64_t)i << GMEM_CHUNK_SHIFT), len = (1ull << GMEM_CHUNK_SHIFT) + 0x10000;
+        if (lo + len > GMEM_HI) len = GMEM_HI - lo;  // (the 64 KB past the chunk: an access starting in it stays inside)
+        id<MTLBuffer> b = [dev newBufferWithBytesNoCopy:(void *)lo length:len options:MTLResourceStorageModeShared deallocator:nil];
+        if (!b) { LOG("[metal] cannot wrap guest memory chunk %llx (+%llx)\n", lo, len); continue; }
+        g_gchunk[i] = b;
+        g_gres[g_gres_n++] = b;
+        tab[i] = b.gpuAddress;
+    }
+    static unsigned logged;
+    if (g_gres_n != logged) { logged = g_gres_n; LOG("[metal] shader global memory: %u chunks of %llu MB wrapped\n", g_gres_n, (1ull << GMEM_CHUNK_SHIFT) >> 20); }
+}
+
+// The wrapped chunk holding [addr, addr + size) and the offset in it, or nil (not wrapped, or the range runs past the
+// chunk's buffer: it holds 64 KB of the next). Memory pools outside the heap bind in place through it rather than as
+// a copy taken while the draw is translated - a copy holds what the CPU saw then, not what earlier GPU work in the
+// same submission writes (Pokémon Legends Arceus' characters: skinned by compute into its virtual address heap).
+id<MTLBuffer> gmem_buffer_at(uint64_t addr, uint64_t size, uint64_t *off) {
+    if (addr < GMEM_LO || addr >= GMEM_HI) return nil;
+    gmem_sync();
+    unsigned i = (unsigned)((addr - GMEM_LO) >> GMEM_CHUNK_SHIFT);
+    id<MTLBuffer> b = g_gchunk[i];
+    if (!b) return nil;
+    uint64_t lo = GMEM_LO + ((uint64_t)i << GMEM_CHUNK_SHIFT);
+    if (addr + size > lo + b.length) return nil;
+    *off = addr - lo;
+    return b;
+}
+
+void gmem_bind_render(id<MTLRenderCommandEncoder> enc, bool vertex, bool fragment) {
+    gmem_sync();
+    if (vertex) [enc setVertexBuffer:g_gtab offset:0 atIndex:GMEM_BUFFER_INDEX];
+    if (fragment) [enc setFragmentBuffer:g_gtab offset:0 atIndex:GMEM_BUFFER_INDEX];
+    // the chunks are reached through pointers, not bindings: resident for this encoder (once per encoder and set)
+    static __unsafe_unretained id<MTLRenderCommandEncoder> last;
+    static unsigned last_n;
+    if (enc == last && last_n == g_gres_n) return;
+    last = enc; last_n = g_gres_n;
+    [enc useResources:g_gres count:g_gres_n usage:MTLResourceUsageRead | MTLResourceUsageWrite
+               stages:MTLRenderStageVertex | MTLRenderStageFragment];
+}
+
+// A transform feedback draw's table: the chunk pointers, then the buffers' rows (translate.c GTab.xfb, uint4s at the
+// next 16 bytes: offset in the window's low word, size in words, on, offset's high word), as the draw's own bytes (a
+// few KB, a handful of draws a frame).
+#define GMEM_XFB_ROWS (((GMEM_NCHUNK * 8u) + 15u) & ~15u)
+void gmem_bind_xfb(id<MTLRenderCommandEncoder> enc, const uint64_t *addr, const uint64_t *size) {
+    static uint8_t bytes[GMEM_XFB_ROWS + 64];
+    memcpy(bytes, g_gtab.contents, GMEM_NCHUNK * 8);
+    uint32_t *row = (uint32_t *)(bytes + GMEM_XFB_ROWS);
+    memset(row, 0, 64);
+    for (int b = 0; addr && b < 4; b++) {
+        if (!addr[b] || !size[b] || (addr[b] & 3) || addr[b] < GMEM_LO || addr[b] + size[b] > GMEM_HI) continue;
+        row[b * 4] = (uint32_t)(addr[b] - GMEM_LO);
+        row[b * 4 + 1] = (uint32_t)(size[b] >> 2);
+        row[b * 4 + 2] = 1;
+        row[b * 4 + 3] = (uint32_t)((addr[b] - GMEM_LO) >> 32);
+    }
+    [enc setVertexBytes:bytes length:sizeof bytes atIndex:GMEM_BUFFER_INDEX];
+}
+
+void gmem_bind_compute(id<MTLComputeCommandEncoder> ce) {
+    gmem_sync();
+    [ce setBuffer:g_gtab offset:0 atIndex:GMEM_BUFFER_INDEX];
+    [ce useResources:g_gres count:g_gres_n usage:MTLResourceUsageRead | MTLResourceUsageWrite];
+}
 
 // ================================================================== formats
 typedef struct { MTLPixelFormat pf; uint8_t expand_rgb; uint8_t force_alpha_one; } MtlFormat;
@@ -879,6 +967,10 @@ void backend_guest_memory_reset(void) {
     g_guest_buffer = [dev newBufferWithBytesNoCopy:(void *)HEAP_BASE length:HEAP_MAX
                                            options:MTLResourceStorageModeShared deallocator:nil];
     if (!g_guest_buffer) FATAL("cannot wrap guest heap in a Metal buffer\n");
+    for (unsigned i = 0; i < GMEM_NCHUNK; i++) g_gchunk[i] = nil;  // (rewrapped as the new process maps memory)
+    g_gres_n = 0;
+    if (g_gtab) memset(g_gtab.contents, 0, GMEM_NCHUNK * 8);
+    g_gsynced = ~0u;
 }
 
 // The window goes black while the game is down (instead of holding its last frame).

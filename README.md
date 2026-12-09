@@ -126,6 +126,9 @@ The game's ARM64 machine code is translated ahead-of-time (AOT) into C and compi
 > [!NOTE]
 > **ARM64 (Android via GameHub, Windows on ARM):** not supported by this project. There is an **unofficial community fork** for it, [PokeL-ARecomp-ARM64](https://github.com/olivergrosche/PokeL-ARecomp-ARM64) by [olivergrosche](https://github.com/olivergrosche). It is maintained separately: please report ARM / Android problems in [its own issues](https://github.com/olivergrosche/PokeL-ARecomp-ARM64/issues), not here.
 
+> [!NOTE]
+> **macOS (Apple Silicon):** experimental, build from source only (Metal renderer, no release download yet). Checked up to the Obsidian Fieldlands beach. See [docs/macos.md](docs/macos.md).
+
 ---
 
 ## Quick Start (Playing)

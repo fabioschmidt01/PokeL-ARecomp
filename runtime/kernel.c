@@ -156,6 +156,7 @@ int kernel_data_regions(uint64_t *addr, uint64_t *size, int max) {
 static void region_add(uint64_t addr, uint64_t size, uint32_t type, uint32_t perm) {
     if (nregions == 1024) FATAL("too many regions\n");
     plat_commit(addr, size);  // back it before the OS writes there (Windows: file reads into the heap)
+    gmem_note_mapped(addr, size);  // (Metal: the chunk gets wrapped for shaders and memory pools: rt.h)
     int i = nregions++;
     while (i > 0 && regions[i - 1].addr > addr) { regions[i] = regions[i - 1]; i--; }
     regions[i] = (Region){addr, size, type, perm};
@@ -426,6 +427,8 @@ KThread *g_waitlist;
 uint64_t g_program_id = 0x01006BB00C6F0000ull;
 int g_game_is_la = 1;
 uint64_t g_system_resource_size;
+uint64_t g_gmem_used[(GMEM_NCHUNK + 63) / 64];
+uint32_t g_gmem_gen;
 static uint64_t g_user_exception_ctx;  // GetInfo 20 (in the HLE heap: gone with it on a reboot)
 RT_ON_RESET(user_exception_ctx_reset) { g_user_exception_ctx = 0; }
 

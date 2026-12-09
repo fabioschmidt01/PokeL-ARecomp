@@ -3133,7 +3133,9 @@ extern "C" void launcher_run(const char *root) {
                     ty += 34;
                     {   // this PC's likely trouble, before PLAY: an old graphics driver (#43), little RAM (#24)
                         std::string warn;
-                        if (const char *d = vk_driver_advice(g_pt)) warn = d;
+                        #ifndef __APPLE__
+                            if (const char *d = vk_driver_advice(g_pt)) warn = d;
+                        #endif
                         int ram_mb = SDL_GetSystemRAM();
                         if (ram_mb > 0 && ram_mb <= 8 * 1024 + 512) {
                             if (!warn.empty()) warn += "\n";
