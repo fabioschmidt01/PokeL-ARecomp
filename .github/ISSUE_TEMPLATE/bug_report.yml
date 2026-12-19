@@ -5,6 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
+        > ⏸️ **Desenvolvimento pausado:** você pode reportar, mas não há previsão de resposta ou correção.
+        > **Development paused:** you can still report bugs, but no reply or fix is planned.
+
         Thanks for reporting! Please check the [FAQ](https://github.com/fabioschmidt01/PokeL-ARecomp#faq) and the known issues in the [latest release](https://github.com/fabioschmidt01/PokeL-ARecomp/releases/latest) first.
         If the game **crashed**, the crash window's **Report on GitHub** button fills most of this in for you.
         🇧🇷 Obrigado por reportar! Veja antes as [perguntas frequentes](https://github.com/fabioschmidt01/PokeL-ARecomp/blob/main/README.pt-BR.md#perguntas-frequentes) e os problemas conhecidos da última versão.

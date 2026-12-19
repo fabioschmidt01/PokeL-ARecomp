@@ -18,6 +18,15 @@
 
 ---
 
+> [!WARNING]
+> ### ⏸️ Development paused
+>
+> Development of PokeL-ARecomp is **paused indefinitely**. v0.27.3 is still available to download, but there are no planned fixes, new releases or replies to issues.
+>
+> **Want to take over?** I'm willing to **transfer this repository** to someone who wants to continue development. Write to **fabioschmidt02@protonmail.com** with your experience and your plans for the project.
+>
+> Thank you to everyone who played, tested, reported bugs and contributed code!
+
 > [!CAUTION]
 > ## 🔊 Known issues in this version
 >
@@ -25,22 +34,8 @@
 >
 > **2. Grey boxes on big titles.** When a large title leaves the screen (area names, *Strong Style* / *Agile Style* moves), **grey rectangles flash** where the text was, then disappear. The text itself reads correctly.
 >
-> Both are known and **being worked on**. You don't need to report them again.
+> Both are known, but **no fix is planned during the pause**. You don't need to report them again.
 
-> [!WARNING]
-> ### ⚠️ Projeto em Desenvolvimento Ativo / Project in Active Development
->
-> 🇧🇷 **Aviso da Comunidade:**  
-> Este é um projeto de código aberto em estágio ativo de desenvolvimento. Durante os testes internos (feitos por mim e amigos da comunidade), observamos que **bugs visuais, quedas temporárias de performance em transições (telas de carregamento, início de batalhas e fades) e eventuais travamentos/crashes são esperados**.
-> 
-> Pedimos a sua paciência e compreensão! Se você encontrar qualquer problema ou crash, **nos ajude reportando na aba [Issues](https://github.com/fabioschmidt01/PokeL-ARecomp/issues)** anexando o `larecomp.ini` e os logs da pasta `logs` (se o jogo travar, o botão **Reportar no GitHub** da janela de crash junta tudo e abre a issue preenchida). Com o seu feedback, conseguiremos lapidar e melhorar o port cada vez mais rápido!
->
-> ---
->
-> 🇺🇸 **Community Notice:**  
-> This is an open-source project under active development. Throughout testing (conducted by myself, friends, and community testers), we have observed that **visual glitches, temporary performance drops during transitions (loading screens, battle entries, fades), and occasional crashes are expected**.
->
-> We kindly ask for your patience and understanding! If you encounter any bugs or crashes, **please help us by opening a report in the [Issues](https://github.com/fabioschmidt01/PokeL-ARecomp/issues) tab**, attaching your `larecomp.ini` and the logs from the `logs` folder (after a crash, the crash window's **Report on GitHub** button gathers everything and opens the issue already filled in). Your feedback is essential to helping us improve the port as quickly as possible!
 
 **PokeL-ARecomp** (PLA Recomp) turns *Pokémon Legends: Arceus* Nintendo Switch code into a native 64-bit Windows and Linux program.
 The game's ARM64 machine code is translated ahead-of-time (AOT) into C and compiled natively for x86-64. The Nintendo Switch OS kernel, filesystem, audio and Maxwell NVN graphics are reimplemented directly on top of Vulkan.
