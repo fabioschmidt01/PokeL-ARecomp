@@ -1,4 +1,5 @@
 // macOS host layer (runtime/platform.h).
+#include <stdint.h>
 #include <errno.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <crt_externs.h>
@@ -311,3 +312,8 @@ int plat_rename(const char *from, const char *to) {
 bool plat_onedrive_synced(const char *dir) { (void)dir; return false; }
 
 bool plat_window_screen_hash(void *hwnd, uint32_t *out) { (void)hwnd, (void)out; return false; }  // (Windows only)
+
+// Stubs for Vulkan-only hooks: the Metal build doesn't compile runtime/nvn/vulkan/device.c, where these live.
+void backend_notice_frame(void) {}
+void vk_compile_crash_note(void) {}
+void debug_frame_after_present(uint64_t frame) { (void)frame; }

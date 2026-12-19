@@ -9,6 +9,13 @@ MTLPixelFormat renderer_pixel_format(uint32_t nvn_format);
 bool renderer_format_alpha_one(uint32_t nvn_format);
 extern id<MTLBuffer> g_guest_buffer;
 extern uint64_t g_guest_buffer_base;
+// Shader global memory on Metal (rt.h GMEM_*): the table of wrapped chunks, bound at GMEM_BUFFER_INDEX with the
+// chunks made resident. gmem_sync wraps chunks the kernel mapped memory in since the last call (render thread).
+void gmem_sync(void);
+void gmem_bind_render(id<MTLRenderCommandEncoder> enc, bool vertex, bool fragment);
+void gmem_bind_compute(id<MTLComputeCommandEncoder> ce);
+id<MTLBuffer> gmem_buffer_at(uint64_t addr, uint64_t size, uint64_t *off);  // (nil: not wrapped)
+void gmem_bind_xfb(id<MTLRenderCommandEncoder> enc, const uint64_t *addr, const uint64_t *size);  // (addr NULL: off)
 #endif
 #include <SDL3/SDL_events.h>
 

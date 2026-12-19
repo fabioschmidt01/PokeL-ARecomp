@@ -856,9 +856,42 @@ static void emit_atom(Ctx *c, uint64_t w, bool red) {
     int64_t off = sbits(w, 28, 20);
     bool wide = bits(w, 48, 1);
     int size = (int)(red ? bits(w, 20, 3) : bits(w, 49, 3)), op = (int)(red ? bits(w, 23, 3) : bits(w, 52, 4));
-    if (!c->glsl) { fail(c, "atom (msl)"); return; }
     if (size > 2) { fail(c, "atom size %d", size); return; }
     if (op > 8) { fail(c, "atom op %d", op); return; }
+    if (!c->glsl) {
+        // Metal: guest memory is wrapped in buffers (the chunk table, GMP), so a 32-bit atomic is MSL's on that address (Pokémon Legends
+        // Arceus: 3 fragment shaders with it were skipped). 64-bit and INC / DEC (wrapping) still aren't.
+        static const char *const fn[] = {"atomic_fetch_add_explicit", "atomic_fetch_min_explicit", "atomic_fetch_max_explicit",
+                                         NULL, NULL, "atomic_fetch_and_explicit", "atomic_fetch_or_explicit",
+                                         "atomic_fetch_xor_explicit", "atomic_exchange_explicit"};
+        if ((size == 2 && op != 0) || !fn[op]) { fail(c, "atom (msl) size %d op %d", size, op); return; }
+        c->info->uses_gmem = true;
+        c->uses_gmem_store = true;
+        c->info->uses_gmem_store = true;
+        char addr[256], v[16];
+        if (a == RZ) sprintf(addr, "ulong(%lld)", (long long)off);
+        else if (wide) sprintf(addr, "((ulong(%s) << 32 | ulong(%s)) + ulong(%lld))", R(a + 1), R(a), (long long)off);
+        else sprintf(addr, "(ulong(%s) + ulong(%lld))", R(a), (long long)off);
+        strcpy(v, R(b));
+        if (size == 2) {  // 64-bit ADD (MSL has 64-bit atomics for MIN / MAX only): the low word's add, its carry
+            // added to the high word - each half atomic, the pair not (as the GLSL backend's chunked heap does)
+            sp(&c->body, "    { ulong ga = %s - 0x%llxul; uint old = 0u, old_hi = 0u;\n", addr, (unsigned long long)maxwell_gmem_base);
+            sp(&c->body, "      if (GMOK(ga)) { old = atomic_fetch_add_explicit((device atomic_uint *)GMP(ga), %s, "
+                         "memory_order_relaxed); old_hi = atomic_fetch_add_explicit((device atomic_uint *)(GMP(ga) + 4ul), "
+                         "%s + ((old + %s < old) ? 1u : 0u), memory_order_relaxed); }\n", v, R(b + 1), v);
+            if (d != RZ) { c->reg_used[d] = 1; sp(&c->body, "      r%d = old;\n", d); }
+            if (d != RZ && d + 1 < RZ) { c->reg_used[d + 1] = 1; sp(&c->body, "      r%d = old_hi;\n", d + 1); }
+            sp(&c->body, "    }\n");
+            return;
+        }
+        const char *t = size == 1 ? "int" : "uint";  // (size 1: signed, for MIN / MAX)
+        sp(&c->body, "    { ulong ga = %s - 0x%llxul; uint old = 0u;\n", addr, (unsigned long long)maxwell_gmem_base);
+        sp(&c->body, "      if (GMOK(ga)) old = uint(%s((device atomic_%s *)GMP(ga), %s(%s), memory_order_relaxed));\n",
+           fn[op], t, t, v);
+        if (d != RZ) { c->reg_used[d] = 1; sp(&c->body, "      r%d = old;\n", d); }
+        sp(&c->body, "    }\n");
+        return;
+    }
     c->info->uses_gmem = true;
     c->uses_gmem_store = true;
     c->info->uses_gmem_store = true;
@@ -1031,7 +1064,6 @@ static void emit_tmml(Ctx *c, uint64_t w) {
     static const int types[8] = {TEXTYPE_1D, TEXTYPE_1D_ARRAY, TEXTYPE_2D, TEXTYPE_2D_ARRAY, TEXTYPE_3D, -1,
                                  TEXTYPE_CUBE, TEXTYPE_CUBE_ARRAY};
     static const int ncoord[8] = {1, 1, 2, 2, 3, 3, 3, 3};
-    if (!c->glsl) { fail(c, "tmml (msl)"); return; }
     if (types[dim] < 0) { fail(c, "tmml 3d array"); return; }
     if (d == RZ) return;
     bool array = dim == 1 || dim == 3 || dim == 7;
@@ -1043,12 +1075,26 @@ static void emit_tmml(Ctx *c, uint64_t w) {
         char rr[16];
         snprintf(co[i], sizeof co[i], "as_type<float>(%s)", reg(c, r == RZ ? RZ : r + i, rr));
     }
-    char q[300];
-    if (c->stage != STAGE_FRAGMENT) strcpy(q, "vec2(0.0f)");  // (no implicit derivatives outside fragment shaders)
-    else if (ncoord[dim] == 1) snprintf(q, sizeof q, "textureQueryLod(t%d, %s)", slot, co[0]);
-    else if (ncoord[dim] == 2) snprintf(q, sizeof q, "textureQueryLod(t%d, vec2(%s, %s))", slot, co[0], co[1]);
-    else snprintf(q, sizeof q, "textureQueryLod(t%d, vec3(%s, %s, %s))", slot, co[0], co[1], co[2]);
-    sp(&c->body, "    { vec2 lq = %s;\n", q);
+    char q[600];
+    if (!c->glsl) {
+        // Metal: calculate_clamped_lod / calculate_unclamped_lod (MSL 2.2, fragment shaders only; not for 1D
+        // textures) stand for GLSL's textureQueryLod x (the level used, clamped to the texture's) and y (the raw
+        // LOD). Pokémon Legends Arceus: 213 fragment shaders failed on tmml and ~3/4 of its draws were skipped (the
+        // dialogue text among them).
+        char cv[200];
+        if (ncoord[dim] == 2) snprintf(cv, sizeof cv, "float2(%s, %s)", co[0], co[1]);
+        else snprintf(cv, sizeof cv, "float3(%s, %s, %s)", co[0], co[1], co[2]);
+        if (c->stage != STAGE_FRAGMENT || ncoord[dim] == 1) strcpy(q, "float2(0.0f)");
+        else snprintf(q, sizeof q, "float2(t%d.calculate_clamped_lod(s%d, %s), t%d.calculate_unclamped_lod(s%d, %s))",
+                      slot, slot, cv, slot, slot, cv);
+        sp(&c->body, "    { float2 lq = %s;\n", q);
+    } else {
+        if (c->stage != STAGE_FRAGMENT) strcpy(q, "vec2(0.0f)");  // (no implicit derivatives outside fragment shaders)
+        else if (ncoord[dim] == 1) snprintf(q, sizeof q, "textureQueryLod(t%d, %s)", slot, co[0]);
+        else if (ncoord[dim] == 2) snprintf(q, sizeof q, "textureQueryLod(t%d, vec2(%s, %s))", slot, co[0], co[1]);
+        else snprintf(q, sizeof q, "textureQueryLod(t%d, vec3(%s, %s, %s))", slot, co[0], co[1], co[2]);
+        sp(&c->body, "    { vec2 lq = %s;\n", q);
+    }
     int out = d;
     for (int comp = 0; comp < 4 && out < RZ; comp++) {
         if (!(mask >> comp & 1)) continue;
@@ -1114,8 +1160,7 @@ static void emit_vmnmx(Ctx *c, uint64_t w) {
     case 3: sprintf(t, "bitfieldInsert(%s, %s, 16, 8)", C, res); break;
     default: strcpy(t, res); break;
     }
-    if (!c->glsl) { fail(c, "vmnmx (msl)"); return; }
-    set_reg(c, d, t);
+    set_reg(c, d, t);  // (MSL: bitfieldExtract / bitfieldInsert are the prelude's, over extract_bits / insert_bits)
 }
 
 // TEX (full form): coordinates from consecutive registers at gpr8, extra parameters at gpr20.
@@ -1874,10 +1919,13 @@ static void emit_insn(Ctx *c, uint64_t w, uint32_t pc) {
         if (a == RZ) sprintf(addr, "ulong(%lld)", (long long)off);
         else if (wide) sprintf(addr, "((ulong(%s) << 32 | ulong(%s)) + ulong(%lld))", R(a + 1), R(a), (long long)off);
         else sprintf(addr, "(ulong(%s) + ulong(%lld))", R(a), (long long)off);
-        sp(&c->body, "    { ulong ga = %s - 0x%llxul; bool ok = ga < 0x%llxul;\n", addr,
-           (unsigned long long)maxwell_gmem_base, (unsigned long long)maxwell_gmem_size);
-        static const char *const ld_small[] = {"uint(gmem[ga])", "uint(int(char(gmem[ga])))",
-                                               "uint(*(device ushort *)(gmem + ga))", "uint(int(*(device short *)(gmem + ga)))"};
+        if (c->glsl)
+            sp(&c->body, "    { ulong ga = %s - 0x%llxul; bool ok = ga < 0x%llxul;\n", addr,
+               (unsigned long long)maxwell_gmem_base, (unsigned long long)maxwell_gmem_size);
+        else  // (Metal: the chunk table - GMOK / GMP, the MSL prelude)
+            sp(&c->body, "    { ulong ga = %s - 0x%llxul; bool ok = GMOK(ga);\n", addr, (unsigned long long)maxwell_gmem_base);
+        static const char *const ld_small[] = {"uint(*GMP(ga))", "uint(int(char(*GMP(ga))))",
+                                               "uint(*(device ushort *)GMP(ga))", "uint(int(*(device short *)GMP(ga)))"};
         int nw = size == 5 ? 2 : size >= 6 ? 4 : 1;
         bool lazy_wide = c->glsl && maxwell_gmem_chunk_shift && maxwell_gmem_lazy && nw > 1;  // (one chunk check per access)
         bool gfx_fast = c->glsl && maxwell_gmem_fast_gfx &&
@@ -1988,14 +2036,14 @@ static void emit_insn(Ctx *c, uint64_t w, uint32_t pc) {
                 if (d != RZ) { c->reg_used[d] = 1; sp(&c->body, "      r%d = ok ? %s : 0u;\n", d, ld_small[size]); }
             } else {
                 for (int k = 0; k < nw; k++)
-                    if (d != RZ && d + k < RZ) { c->reg_used[d + k] = 1; sp(&c->body, "      r%d = ok ? *(device uint *)(gmem + ga + %du) : 0u;\n", d + k, k * 4); }
+                    if (d != RZ && d + k < RZ) { c->reg_used[d + k] = 1; sp(&c->body, "      r%d = ok ? *(device uint *)(GMP(ga) + %du) : 0u;\n", d + k, k * 4); }
             }
         } else {
-            if (size == 0 || size == 1) sp(&c->body, "      if (ok) gmem[ga] = uchar(%s);\n", R(d));
-            else if (size == 2 || size == 3) sp(&c->body, "      if (ok) *(device ushort *)(gmem + ga) = ushort(%s);\n", R(d));
+            if (size == 0 || size == 1) sp(&c->body, "      if (ok) *GMP(ga) = uchar(%s);\n", R(d));
+            else if (size == 2 || size == 3) sp(&c->body, "      if (ok) *(device ushort *)GMP(ga) = ushort(%s);\n", R(d));
             else
                 for (int k = 0; k < nw; k++)
-                    sp(&c->body, "      if (ok) *(device uint *)(gmem + ga + %du) = %s;\n", k * 4, R(d == RZ ? RZ : d + k));
+                    sp(&c->body, "      if (ok) *(device uint *)(GMP(ga) + %du) = %s;\n", k * 4, R(d == RZ ? RZ : d + k));
         }
         sp(&c->body, "    }\n");
     } else if (emit_half(c, w)) {
@@ -3031,10 +3079,30 @@ static ShaderInfo *translate(const uint8_t *blob, size_t max_size, int stage, co
     // ---------------------------------------------------------- MSL source
     Str s = {0};
     sp(&s, "#include <metal_stdlib>\nusing namespace metal;\n");
+    // transform feedback (Metal): the written varying components go to the buffers through the chunk table, as the GLSL
+    // backend's xfbo_ writes (ShaderKey.xfb_count). The buffers' rows follow the table (gtab.xfb[b] = (byte offset in
+    // the window: low word, size in words, on, high word): renderer.m binds them with the table for these draws). Without it Pokémon
+    // Legends Arceus' characters had no geometry (skinned by points draws into transform feedback buffers).
+    bool msl_xfb = stage == STAGE_VERTEX && key && (key->xfb_count[0] | key->xfb_count[1] | key->xfb_count[2] | key->xfb_count[3]);
+    if (msl_xfb) { info->uses_gmem = true; c->uses_gmem_store = true; info->uses_gmem_store = true; info->uses_xfb = true; }
+    if (info->uses_gmem) {  // (the chunk table: shader.h MSL_GMEM_CHUNK_SHIFT; a chunk's buffer runs 64 KB into the next,
+                            // so an access starting in it never crosses its end)
+        unsigned n = (unsigned)((maxwell_gmem_size + (1ull << MSL_GMEM_CHUNK_SHIFT) - 1) >> MSL_GMEM_CHUNK_SHIFT);
+        sp(&s, "struct GTab { device uchar *c[%u];%s };\n", n ? n : 1u, msl_xfb ? " uint4 xfb[4];" : "");
+        sp(&s, "#define GMOK(o) ((o) < 0x%llxul && gtab.c[(o) >> %d] != nullptr)\n", (unsigned long long)maxwell_gmem_size,
+           MSL_GMEM_CHUNK_SHIFT);
+        sp(&s, "#define GMP(o) (gtab.c[(o) >> %d] + ((o) & 0x%llxul))\n", MSL_GMEM_CHUNK_SHIFT,
+           (unsigned long long)((1ull << MSL_GMEM_CHUNK_SHIFT) - 1));
+    }
     sp(&s, "static inline uint cbr(constant uint4 *cb, uint off) { return cb[off >> 4][(off >> 2) & 3]; }\n");
     sp(&s, "static inline uint bfe_u(uint v, uint ctl) { uint pos = ctl & 0xFFu, len = (ctl >> 8) & 0xFFu; if (len == 0u) return 0u; if (pos >= 32u) return 0u; return extract_bits(v, pos, min(len, 32u - pos)); }\n");
     sp(&s, "static inline uint bfe_s(uint v, uint ctl) { uint pos = ctl & 0xFFu, len = (ctl >> 8) & 0xFFu; if (len == 0u) return 0u; if (pos >= 32u) return (int(v) < 0) ? 0xFFFFFFFFu : 0u; return uint(extract_bits(int(v), pos, min(len, 32u - pos))); }\n");
     sp(&s, "static inline uint bfi(uint ins, uint ctl, uint base) { uint pos = ctl & 0xFFu, len = (ctl >> 8) & 0xFFu; if (len == 0u || pos >= 32u) return base; return insert_bits(base, ins, pos, min(len, 32u - pos)); }\n");
+    // GLSL's names for the code emitters share with the GLSL backend (VMNMX's byte / half selects and merges:
+    // Pokémon Legends Arceus' 6 shaders with it were skipped on Metal)
+    sp(&s, "static inline uint bitfieldExtract(uint v, int o, int n) { return extract_bits(v, uint(o), uint(n)); }\n");
+    sp(&s, "static inline int bitfieldExtract(int v, int o, int n) { return extract_bits(v, uint(o), uint(n)); }\n");
+    sp(&s, "static inline uint bitfieldInsert(uint b, uint i, int o, int n) { return insert_bits(b, i, uint(o), uint(n)); }\n");
     sp(&s, "static inline float fswzadd(float a, float b, uint swz, uint lane) { uint m = (swz >> ((lane & 3u) * 2u)) & 3u; float ma = m == 1u ? -1.0f : (m == 3u ? 0.0f : 1.0f); float mb = m == 2u ? -1.0f : 1.0f; return a * ma + b * mb; }\n");
     sp(&s, "static inline uint2 rsc(uint2 c, float4 s) { return (s.x == 1.0f && s.y == 1.0f) ? c : uint2(floor((float2(c) + 0.5f) * s.xy)); }\n");
     sp(&s, "static inline float2 uvs(float2 uv, float4 s) { return (s.z == 1.0f && s.w == 1.0f) ? uv : min(uv, 1.0f) * s.zw; }\n");
@@ -3094,7 +3162,7 @@ static ShaderInfo *translate(const uint8_t *blob, size_t max_size, int stage, co
             args = (Str){0};  // (was a use after free + double free of args.buf)
             fail(c, "cbuf %d clashes with gmem", GMEM_BUFFER_INDEX);
         }
-        sp(&args, ", device uchar *gmem [[buffer(%d)]]", GMEM_BUFFER_INDEX);
+        sp(&args, ", constant GTab &gtab [[buffer(%d)]]", GMEM_BUFFER_INDEX);  // (the chunk table: metal.m gmem_sync)
     }
     if (c->uses_rscale && stage != STAGE_VERTEX) {
         sp(&args, ", constant float4 *rscale [[buffer(18)]]");
@@ -3160,6 +3228,20 @@ static ShaderInfo *translate(const uint8_t *blob, size_t max_size, int stage, co
         if (key && key->flip_x) sp(&s, "  out.pos.x = -out.pos.x;\n");
         if (key && key->depth_minus_one) sp(&s, "  out.pos.z = (out.pos.z + out.pos.w) * 0.5f;\n");
         if (maxwell_dbg_vs && blob == maxwell_dbg_vs) sp(&s, "  if (iid < 64u && vid < 8u) { dbgout[iid * 8u + vid] = out.pos; dbgout[512u + iid * 8u + vid] = %s; }\n", (c->out_attr_mask & 2u) ? "out.v1" : "float4(0)");
+        if (msl_xfb) {  // (as the GLSL backend: nothing past the bound size, gtab.xfb[b].y words)
+            int b = 0, k = 0;
+            for (int i = 0; i < 32 && b < 4; i++)
+                for (int comp = 0; comp < 4 && b < 4; comp++) {
+                    if (!(c->out_comp[i] & (1u << comp))) continue;
+                    while (b < 4 && k >= key->xfb_count[b]) { b++; k = 0; }
+                    if (b >= 4) break;
+                    unsigned sw = (unsigned)(key->xfb_stride[b] / 4);
+                    sp(&s, "  if (gtab.xfb[%d].z != 0u && vid * %uu + %du < gtab.xfb[%d].y) { ulong ga = (ulong(gtab.xfb[%d].w) << 32 | ulong(gtab.xfb[%d].x)) + "
+                           "ulong(vid * %uu + %du) * 4ul; if (GMOK(ga)) *(device uint *)GMP(ga) = as_type<uint>(out.v%d[%d]); }\n",
+                           b, sw, k, b, b, b, sw, k, i, comp);
+                    k++;
+                }
+        }
         sp(&s, "  return out;\n}\n");
     } else if (stage == STAGE_FRAGMENT) {
         sp(&s, "  FOut o;\n");

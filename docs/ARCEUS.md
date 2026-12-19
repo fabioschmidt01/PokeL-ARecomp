@@ -19,8 +19,9 @@ OS and GPU are reimplemented on Vulkan, and no emulator runs while you play.
 > `prod.keys` / `title.keys`). Nothing from the game is included here: no code, assets, fonts or saves.
 
 > [!WARNING]
-> This is early work. It has been played on **Linux** (Intel iGPU) from a new game through Jubilife Village. Windows
-> and macOS builds have not been tried with Arceus yet.
+> This is early work. It has been played on **Linux** (Intel iGPU) from a new game through Jubilife Village, and on
+> **macOS** (Apple Silicon, Metal) up to the first night in Jubilife Village ([docs/macos.md](macos.md)). Windows builds have
+> not been tried with Arceus yet.
 
 ## What works
 
