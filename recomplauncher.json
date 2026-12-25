@@ -19,12 +19,13 @@
       "id": "keys",
       "label": "Your Nintendo Switch prod.keys",
       "role": "key",
-      "shared": "switch.prod-keys"
+      "formats": [{ "type": "file", "extensions": ["keys"] }]
     }
   ],
   "start": {
     "program": ["PokeL-ARecomp.exe", "PokeL-ARecomp-linux-x86_64.AppImage", "AppRun"],
-    "args": ["--play"]
+    "args": ["--play"],
+    "opens": "game"
   },
   "prepare": {
     "program": ["PokeL-ARecomp.exe", "PokeL-ARecomp-linux-x86_64.AppImage", "AppRun"],
@@ -35,7 +36,22 @@
   "saves": ["{data}/save"],
   "system": {
     "windows": { "version": "10", "graphics": { "vulkan": "1.2" } },
-    "linux": { "glibc": "2.35", "graphics": { "vulkan": "1.2" } }
+    "linux": { "glibc": "2.35", "graphics": { "vulkan": "1.2" } },
+    "minimum": {
+      "os": "Windows 10/11 64-bit or Linux x86-64 (glibc 2.35+)",
+      "cpu": "x86-64 with AVX2 (4 Cores)",
+      "gpu": "GPU with Vulkan 1.2 (1.3 recommended) and an up-to-date driver (4 GB VRAM)",
+      "ram": "8 GB RAM",
+      "storage": "~12 GB free space"
+    },
+    "recommended": {
+      "os": "Windows 11 / Modern Linux",
+      "cpu": "Intel Xeon E5 / Core i5/i7/i9 or AMD Ryzen (8+ Cores)",
+      "gpu": "Intel Arc B580 (12 GB) / RTX 3060+ / RX 6600+",
+      "ram": "16 GB+ RAM",
+      "storage": "SSD / NVMe"
+    },
+    "notes": "CPUs with only AVX1 (e.g. Xeon v2 / X79, Sandy / Ivy Bridge) also work: the game code is compiled in a compatibility mode, automatically and a little slower."
   },
   "config": [
     { "id": "main", "format": "ini", "file": [{ "path": "{data}/larecomp.ini" }] }
